@@ -15,6 +15,8 @@ import { IUserRepository, MemoryUserRepository } from './repositories/user.repos
 import { PostgresUserRepository } from './postgres/postgres-user.repository.js';
 import { ISessionRepository, MemorySessionRepository } from './repositories/session.repository.js';
 import { PostgresSessionRepository } from './postgres/postgres-session.repository.js';
+import { ILoginAttemptRepository, MemoryLoginAttemptRepository } from './repositories/login-attempt.repository.js';
+import { PostgresLoginAttemptRepository } from './postgres/postgres-login-attempt.repository.js';
 
 export interface Persistence {
   kind: 'postgres' | 'memory';
@@ -25,6 +27,8 @@ export interface Persistence {
   ledger: IAccountingLedgerRepository;
   users: IUserRepository;
   sessions: ISessionRepository;
+  /** Conteo del freno de inicio de sesión (compartido entre instancias con PostgreSQL). */
+  loginAttempts: ILoginAttemptRepository;
   close(): Promise<void>;
 }
 
@@ -61,6 +65,7 @@ export function createPersistence(options: PersistenceOptions = {}): Persistence
     ledger: new MemoryAccountingLedgerRepository(),
     users: new MemoryUserRepository(async (id) => (await companies.findById(id)) !== null),
     sessions: new MemorySessionRepository(),
+    loginAttempts: new MemoryLoginAttemptRepository(),
     close: async () => undefined,
   };
 }
@@ -75,6 +80,7 @@ function postgresPersistence(pool: Pool, close: () => Promise<void>): Persistenc
     ledger: new PostgresAccountingLedgerRepository(pool),
     users: new PostgresUserRepository(pool),
     sessions: new PostgresSessionRepository(pool),
+    loginAttempts: new PostgresLoginAttemptRepository(pool),
     close,
   };
 }

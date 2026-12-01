@@ -59,6 +59,7 @@ const server = createApiServer({
 // Limpieza periódica de sesiones vencidas o revocadas.
 const purgeTimer = setInterval(() => {
   services.sessions.purgeExpired().catch((error) => console.error("[api] limpieza de sesiones", error));
+  services.loginThrottle.purgeExpired().catch((error) => console.error("[api] limpieza de intentos", error));
 }, 60 * 60 * 1000);
 purgeTimer.unref();
 

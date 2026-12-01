@@ -53,6 +53,15 @@ npm run api:dev          # http://127.0.0.1:3000
 
 Las sesiones duran `API_SESSION_TTL_HOURS` (12 h por defecto). En la base solo se guarda el SHA-256 del token.
 
+El conteo de intentos fallidos se guarda en PostgreSQL (`private.login_attempts`), así que con varias
+instancias de la API todas comparten el mismo bloqueo. Se guarda solo el SHA-256 del correo y de la IP,
+y el servidor borra periódicamente las ventanas vencidas. Sin base de datos (modo memoria, solo
+desarrollo) el conteo vive en el proceso.
+
+La IP es la de la conexión directa. Si la API queda detrás de un balanceador o proxy, todas las
+solicitudes llegan con la IP del proxy y el límite por IP (30) se vuelve un límite global; el límite
+por correo sigue funcionando igual.
+
 ### Miembros de una empresa
 
 | Método y ruta | Permiso |

@@ -1,3 +1,4 @@
+import type { ILoginAttemptRepository, LoginAttemptWindow } from "../../database/repositories/login-attempt.repository.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { ISessionRepository } from "../../database/repositories/session.repository.js";
 import type { AccessControlService } from "./access-control.service.js";
@@ -104,18 +105,17 @@ export interface LoginThrottleOptions {
 }
 
 /**
- * Freno de fuerza bruta en memoria del proceso: tras demasiados intentos fallidos
- * por correo o por IP, rechaza nuevos intentos hasta que pasa la ventana.
- * Con varias instancias de la API, cada una lleva su propio conteo.
+ * Freno de fuerza bruta: tras demasiados intentos fallidos por correo o por IP,
+ * rechaza nuevos intentos hasta que pasa la ventana. El conteo vive en el almacén
+ * recibido; con PostgreSQL lo comparten todas las instancias de la API.
  */
 export class LoginThrottle {
-  private readonly failures = new Map<string, { count: number; firstAt: number }>();
   private readonly maxEmail: number;
   private readonly maxIp: number;
-  private readonly windowMs: number;
+  readonly windowMs: number;
   private readonly now: () => number;
 
-  constructor(options: LoginThrottleOptions = {}) {
+  constructor(private readonly store: ILoginAttemptRepository, options: LoginThrottleOptions = {}) {
     this.maxEmail = options.maxFailuresPerEmail ?? 5;
     this.maxIp = options.maxFailuresPerIp ?? 30;
     this.windowMs = options.windowMs ?? 15 * 60 * 1000;
@@ -123,47 +123,41 @@ export class LoginThrottle {
   }
 
   /** Segundos que faltan para poder reintentar; 0 si se permite el intento. */
-  retryAfterSeconds(email: string, ip: string): number {
-    const blocked = [this.check(`email:${email}`, this.maxEmail), this.check(`ip:${ip}`, this.maxIp)];
-    return Math.max(...blocked);
+  async retryAfterSeconds(email: string, ip: string): Promise<number> {
+    const emailKey = throttleKey("email", email);
+    const ipKey = throttleKey("ip", ip);
+    const now = this.now();
+    const active = await this.store.getActive([emailKey, ipKey], now, this.windowMs);
+    return Math.max(this.wait(active.get(emailKey), this.maxEmail, now), this.wait(active.get(ipKey), this.maxIp, now));
   }
 
-  recordFailure(email: string, ip: string): void {
-    this.bump(`email:${email}`);
-    this.bump(`ip:${ip}`);
+  async recordFailure(email: string, ip: string): Promise<void> {
+    const now = this.now();
+    await Promise.all([
+      this.store.recordFailure(throttleKey("email", email), now, this.windowMs),
+      this.store.recordFailure(throttleKey("ip", ip), now, this.windowMs),
+    ]);
   }
 
-  recordSuccess(email: string): void {
-    this.failures.delete(`email:${email}`);
+  async recordSuccess(email: string): Promise<void> {
+    await this.store.reset(throttleKey("email", email));
   }
 
-  clear(): void {
-    this.failures.clear();
+  purgeExpired(): Promise<number> {
+    return this.store.purgeExpired(this.now(), this.windowMs);
   }
 
-  private check(key: string, max: number): number {
-    const entry = this.current(key);
-    if (!entry || entry.count < max) return 0;
-    return Math.max(1, Math.ceil((entry.firstAt + this.windowMs - this.now()) / 1000));
+  clear(): Promise<void> {
+    return this.store.clear();
   }
 
-  private bump(key: string): void {
-    const entry = this.current(key);
-    if (entry) entry.count++;
-    else this.failures.set(key, { count: 1, firstAt: this.now() });
-    if (this.failures.size > 10_000) this.prune();
+  private wait(entry: LoginAttemptWindow | undefined, max: number, now: number): number {
+    if (!entry || entry.failures < max) return 0;
+    return Math.max(1, Math.ceil((entry.windowStartedAt + this.windowMs - now) / 1000));
   }
+}
 
-  private current(key: string) {
-    const entry = this.failures.get(key);
-    if (entry && this.now() - entry.firstAt >= this.windowMs) {
-      this.failures.delete(key);
-      return undefined;
-    }
-    return entry;
-  }
-
-  private prune(): void {
-    for (const key of [...this.failures.keys()]) this.current(key);
-  }
+/** El almacén nunca ve el correo ni la IP en claro. */
+export function throttleKey(kind: "email" | "ip", value: string): string {
+  return createHash("sha256").update(`${kind}:${value.trim().toLowerCase()}`).digest("hex");
 }

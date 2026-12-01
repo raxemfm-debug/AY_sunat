@@ -26,7 +26,7 @@ export function registerAuthRoutes(router: Router, services: ApiServices): void 
     const ip = request.socket.remoteAddress ?? "desconocida";
     const throttle = services.loginThrottle;
 
-    const wait = throttle.retryAfterSeconds(email, ip);
+    const wait = await throttle.retryAfterSeconds(email, ip);
     if (wait > 0) {
       sendJson(
         response,
@@ -39,10 +39,10 @@ export function registerAuthRoutes(router: Router, services: ApiServices): void 
 
     const session = await services.sessions.login(body.email, body.password);
     if (!session) {
-      throttle.recordFailure(email, ip);
+      await throttle.recordFailure(email, ip);
       throw INVALID_CREDENTIALS;
     }
-    throttle.recordSuccess(email);
+    await throttle.recordSuccess(email);
     sendJson(response, 200, { token: session.token, tokenType: "Bearer", expiresAt: session.expiresAt, user: session.user });
   }, { public: true });
 

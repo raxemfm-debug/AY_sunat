@@ -72,7 +72,7 @@ export function createApiServices(
     accounting: new PersistentAccountingService(persistence.ledger),
     access,
     sessions: new SessionService(persistence.sessions, access, { ttlMs: authSettings.sessionTtlMs, now: authSettings.now }),
-    loginThrottle: new LoginThrottle(authSettings.throttle),
+    loginThrottle: new LoginThrottle(persistence.loginAttempts, authSettings.throttle),
     authSettings,
     emissionSettings,
   };

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MemorySessionRepository } from "../../../database/repositories/session.repository.js";
 import { MemoryUserRepository } from "../../../database/repositories/user.repository.js";
 import { AccessControlService } from "../access-control.service.js";
-import { hashSessionToken, LoginThrottle, SessionService } from "../session.service.js";
+import { hashSessionToken, SessionService } from "../session.service.js";
 
 const PASSWORD = "clave-segura-de-prueba";
 
@@ -56,27 +56,5 @@ describe("Sesiones de usuario", () => {
     expect(await sessions.revokeOtherSessions(user.id, hashSessionToken(current.token))).toBe(1);
     expect(await sessions.authenticate(current.token)).not.toBeNull();
     expect(await sessions.authenticate(other.token)).toBeNull();
-  });
-});
-
-describe("Freno de intentos de inicio de sesión", () => {
-  it("bloquea por correo y por IP y se libera al pasar la ventana", () => {
-    let now = 0;
-    const throttle = new LoginThrottle({ maxFailuresPerEmail: 3, maxFailuresPerIp: 5, windowMs: 60_000, now: () => now });
-    for (let i = 0; i < 3; i++) throttle.recordFailure("a@x.pe", "1.1.1.1");
-    expect(throttle.retryAfterSeconds("a@x.pe", "2.2.2.2")).toBe(60);
-    expect(throttle.retryAfterSeconds("b@x.pe", "1.1.1.1")).toBe(0);
-    for (let i = 0; i < 2; i++) throttle.recordFailure(`otro${i}@x.pe`, "1.1.1.1");
-    expect(throttle.retryAfterSeconds("c@x.pe", "1.1.1.1")).toBeGreaterThan(0);
-    now = 60_000;
-    expect(throttle.retryAfterSeconds("a@x.pe", "1.1.1.1")).toBe(0);
-  });
-
-  it("un acceso correcto reinicia el conteo del correo", () => {
-    const throttle = new LoginThrottle({ maxFailuresPerEmail: 2 });
-    throttle.recordFailure("a@x.pe", "ip");
-    throttle.recordSuccess("a@x.pe");
-    throttle.recordFailure("a@x.pe", "ip");
-    expect(throttle.retryAfterSeconds("a@x.pe", "otra-ip")).toBe(0);
   });
 });

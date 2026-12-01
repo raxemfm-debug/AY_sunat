@@ -60,7 +60,7 @@ const backends: { name: string; enabled: boolean; setup(): Promise<Env> }[] = [
         api,
         async reset() {
           await truncateAll(db.pool);
-          services.loginThrottle.clear();
+          await services.loginThrottle.clear();
           await api.resetDefaultUser();
         },
         async teardown() {
