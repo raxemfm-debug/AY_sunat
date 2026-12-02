@@ -7,12 +7,17 @@ import { CpeEmissionOrchestrator } from "../modules/cpe/cpe-orchestrator.js";
 import { PersistentPurchaseService } from "../modules/purchases/persistent-purchase-service.js";
 import { PersistentAccountingService } from "../modules/accounting/persistent-accounting-service.js";
 import type { CertificateData } from "../modules/signing/types.js";
+import { CompanyCredentialsService } from "../modules/credentials/company-credentials.service.js";
+import { CredentialCipher, CredentialKeyRing } from "../modules/credentials/credential-cipher.js";
 
 export interface EmissionSettings {
   /** Envío real a SUNAT. Apagado por defecto: la API solo calcula, firma y guarda. */
   sunatSendEnabled: boolean;
   sunatEnvironment: "beta" | "production";
-  /** Certificado digital del servidor. Nunca se recibe en el cuerpo de una solicitud. */
+  /**
+   * Certificado digital del servidor (SUNAT_CERT_PATH), usado solo si la empresa no tiene uno propio
+   * guardado con PUT /api/companies/:id/credentials/certificate.
+   */
   certificate?: CertificateData;
   /** En producción se exige certificado propio: no se firma con uno autogenerado. */
   requireCertificate: boolean;
@@ -39,12 +44,21 @@ export interface ApiServices {
   sessions: SessionService;
   loginThrottle: LoginThrottle;
   authSettings: AuthSettings;
+  /** Certificado y Clave SOL cifrados por empresa. */
+  credentials: CompanyCredentialsService;
+}
+
+export interface SecuritySettings {
+  /** Clave maestra de credenciales (CREDENTIALS_MASTER_KEY). null: no se pueden guardar ni usar. */
+  credentialKeyRing?: CredentialKeyRing | null;
+  now?: () => Date;
 }
 
 export function createApiServices(
   persistence: Persistence,
   settings: Partial<EmissionSettings> = {},
   auth: Partial<AuthSettings> = {},
+  security: SecuritySettings = {},
 ): ApiServices {
   const authSettings: AuthSettings = {
     allowSignup: auth.allowSignup ?? false,
@@ -75,5 +89,9 @@ export function createApiServices(
     loginThrottle: new LoginThrottle(persistence.loginAttempts, authSettings.throttle),
     authSettings,
     emissionSettings,
+    credentials: new CompanyCredentialsService(persistence.credentials, {
+      cipher: security.credentialKeyRing ? new CredentialCipher(security.credentialKeyRing) : null,
+      now: security.now,
+    }),
   };
 }

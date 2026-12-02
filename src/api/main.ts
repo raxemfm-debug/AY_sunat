@@ -8,6 +8,7 @@ import { PostgresAnnualCloseRepository } from "./accounting/postgres-annual-clos
 import { createApiServices } from "./app-services.js";
 import { createApiServer } from "./http-server.js";
 import { parseFlag, parsePort, parseSessionTtlHours, type Parsed } from "./config.js";
+import { parseCredentialKeyRing } from "../modules/credentials/key-config.js";
 
 function required<T>(result: Parsed<T>): T {
   if (!result.ok) throw new Error(`${result.message} Ejecuta \`npm run doctor\` para revisar la configuración.`);
@@ -30,6 +31,14 @@ function loadServerCertificate(): CertificateData | undefined {
 const sunatEnvironment = process.env.SUNAT_ENVIRONMENT === "production" ? "production" : "beta";
 const sessionHours = required(parseSessionTtlHours(process.env.API_SESSION_TTL_HOURS));
 const allowSignup = required(parseFlag("API_ALLOW_SIGNUP", process.env.API_ALLOW_SIGNUP));
+const keyRing = parseCredentialKeyRing(process.env);
+if (!keyRing.ok) throw new Error(`${keyRing.message} Ejecuta \`npm run doctor\` para revisar la configuración.`);
+if (production && !keyRing.ring) {
+  throw new Error("CREDENTIALS_MASTER_KEY es obligatoria en producción: sin ella no se pueden guardar ni usar certificados ni Claves SOL. Genera una con `npm run credentials:keygen`.");
+}
+if (!keyRing.ring) {
+  process.stderr.write("[api] CREDENTIALS_MASTER_KEY no está configurada: no se podrán guardar certificados ni Claves SOL por empresa.\n");
+}
 if (process.env.API_BEARER_TOKEN) {
   process.stderr.write("[api] API_BEARER_TOKEN ya no se usa: la API exige inicio de sesión por usuario. Quítalo de .env.\n");
 }
@@ -46,6 +55,7 @@ const services = createApiServices(
     allowSignup,
     sessionTtlMs: sessionHours * 60 * 60 * 1000,
   },
+  { credentialKeyRing: keyRing.ring },
 );
 
 const annualCloseRepository = persistence.pool

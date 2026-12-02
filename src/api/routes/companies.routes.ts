@@ -18,10 +18,18 @@ import { ROLE_LABELS } from "../../modules/auth/permissions.js";
 const TAX_REGIMES = ["RMT", "RER", "RG", "NRUS"] as const satisfies readonly TaxRegimeCode[];
 const SERIES_CPE_TYPES = ["01", "03", "07", "08", "09"] as const;
 
-/** Representación pública: las credenciales SOL nunca salen de la API. */
-export function toPublicCompany(company: CompanyEntity) {
-  const { solUserEncrypted, solPassEncrypted, ...rest } = company;
-  return { ...rest, hasSolCredentials: Boolean(solUserEncrypted && solPassEncrypted) };
+/**
+ * Representación pública: las credenciales nunca salen de la API, solo si están configuradas.
+ * Las columnas antiguas (solUserEncrypted, solPassEncrypted, certAlias) ya no se exponen ni se usan.
+ */
+export function toPublicCompany(company: CompanyEntity, flags: { hasSolCredentials: boolean; hasCertificate: boolean } = { hasSolCredentials: false, hasCertificate: false }) {
+  const { solUserEncrypted: _user, solPassEncrypted: _pass, certAlias: _alias, ...rest } = company;
+  return { ...rest, ...flags };
+}
+
+async function credentialFlags(services: ApiServices, companyId: string) {
+  const status = await services.credentials.getStatus(companyId);
+  return { hasSolCredentials: status.sol !== null, hasCertificate: status.certificate !== null };
 }
 
 export async function requireCompany(services: ApiServices, companyId: string): Promise<CompanyEntity> {
@@ -55,7 +63,7 @@ export function registerCompanyRoutes(router: Router, services: ApiServices): vo
       const company = await services.companies.findById(item.companyId);
       if (!company) continue;
       if (active !== null && company.isActive !== (active === "true")) continue;
-      data.push({ ...toPublicCompany(company), role: item.role, roleLabel: ROLE_LABELS[item.role] });
+      data.push({ ...toPublicCompany(company, await credentialFlags(services, company.id)), role: item.role, roleLabel: ROLE_LABELS[item.role] });
     }
     data.sort((a, b) => a.legalName.localeCompare(b.legalName));
     sendJson(response, 200, { data });
@@ -73,7 +81,6 @@ export function registerCompanyRoutes(router: Router, services: ApiServices): vo
       legalName: requiredString(body, "legalName", 300),
       tradeName: optionalString(body, "tradeName", 300),
       taxRegime: requiredEnum(body, "taxRegime", TAX_REGIMES),
-      certAlias: optionalString(body, "certAlias", 100),
       ...address,
     });
     await services.access.assignInitialOwner(company.id, actor.id);
@@ -82,7 +89,7 @@ export function registerCompanyRoutes(router: Router, services: ApiServices): vo
 
   router.on("GET", "/api/companies/:companyId", async ({ response, params, user }) => {
     const { company, role } = await requireCompanyAccess(services, user, params.companyId, "company:read");
-    sendJson(response, 200, { ...toPublicCompany(company), role, roleLabel: ROLE_LABELS[role] });
+    sendJson(response, 200, { ...toPublicCompany(company, await credentialFlags(services, company.id)), role, roleLabel: ROLE_LABELS[role] });
   });
 
   router.on("PATCH", "/api/companies/:companyId", async ({ request, response, params, user }) => {
@@ -94,12 +101,11 @@ export function registerCompanyRoutes(router: Router, services: ApiServices): vo
       taxRegime: body.taxRegime === undefined ? undefined : requiredEnum(body, "taxRegime", TAX_REGIMES),
       isActive: optionalBoolean(body, "isActive"),
       isHabido: optionalBoolean(body, "isHabido"),
-      certAlias: optionalString(body, "certAlias", 100),
       ...addressFields(body, false),
     };
     const clean = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
     const company = await services.companies.update(params.companyId, clean as UpdateCompanyDto);
-    sendJson(response, 200, toPublicCompany(company));
+    sendJson(response, 200, toPublicCompany(company, await credentialFlags(services, company.id)));
   });
 
   router.on("GET", "/api/companies/:companyId/series", async ({ response, params, user }) => {

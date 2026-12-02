@@ -22,6 +22,8 @@ export const PERMISSIONS = [
   "accounting:close_period",
   "accounting:reopen_period",
   "accounting:annual_close",
+  "credentials:read",
+  "credentials:manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -51,8 +53,11 @@ const ROLE_PERMISSIONS: Record<CompanyRole, ReadonlySet<Permission>> = {
     "accounting:close_period",
     "accounting:reopen_period",
     "accounting:annual_close",
+    "credentials:read",
   ]),
-  BILLING: new Set<Permission>(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat"]),
+  // Facturador y contador ven el estado (vencimiento del certificado), nunca los secretos;
+  // solo titular y administrador suben o borran credenciales.
+  BILLING: new Set<Permission>(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat", "credentials:read"]),
   VIEWER: new Set<Permission>(READ_ONLY),
 };
 

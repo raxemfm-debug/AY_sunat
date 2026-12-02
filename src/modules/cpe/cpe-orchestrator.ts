@@ -290,14 +290,16 @@ export class CpeEmissionOrchestrator {
     let sunatResponseSummary: EmitCpeResult["sunatResponse"] = undefined;
 
     if (options.sendToSunat !== false) {
-      const solUser =
-        options.solCredentials?.usuarioSol ||
-        companyData.solUser ||
-        "MODDATOS";
-      const solPass =
-        options.solCredentials?.claveSol ||
-        companyData.solPass ||
-        "moddatos";
+      const environment = options.sunatEnvironment || this.defaultEnvironment;
+      const explicitSol = options.solCredentials ?? (companyData.solUser && companyData.solPass
+        ? { usuarioSol: companyData.solUser, claveSol: companyData.solPass }
+        : undefined);
+      if (!explicitSol && environment === "production") {
+        throw new Error("La empresa no tiene credenciales SOL configuradas para enviar a SUNAT en producción.");
+      }
+      // MODDATOS/moddatos es el usuario genérico de homologación: solo se usa en beta.
+      const solUser = explicitSol?.usuarioSol ?? "MODDATOS";
+      const solPass = explicitSol?.claveSol ?? "moddatos";
 
       const sunatClient = new SunatSoapClient({
         credentials: {
@@ -305,7 +307,7 @@ export class CpeEmissionOrchestrator {
           username: solUser,
           password: solPass,
         },
-        environment: options.sunatEnvironment || this.defaultEnvironment,
+        environment,
         fetchFn: options.customFetchFn,
       });
 
@@ -473,8 +475,10 @@ export class CpeEmissionOrchestrator {
         district: entity.district,
         addressLine: entity.addressLine,
       },
-      solUser: entity.solUserEncrypted,
-      solPass: entity.solPassEncrypted,
+      // Las credenciales SOL se guardan cifradas aparte (CompanyCredentialsService) y llegan
+      // por options.solCredentials; las columnas antiguas de companies ya no se usan.
+      solUser: undefined,
+      solPass: undefined,
     };
   }
 
