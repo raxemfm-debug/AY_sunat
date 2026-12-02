@@ -5,7 +5,10 @@ sin ella (solo fuera de producción) usa memoria.
 
 ```powershell
 npm run api:dev          # http://127.0.0.1:3000
+npm run doctor           # revisa .env, base de datos, migraciones y sesiones
 ```
+
+Si la API no arranca o no se conecta, ejecuta primero `npm run doctor` ([diagnostico.md](diagnostico.md)).
 
 ## Seguridad
 

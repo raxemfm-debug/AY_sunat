@@ -7,12 +7,15 @@ import { MemoryAnnualCloseRepository } from "./accounting/memory-annual-close.re
 import { PostgresAnnualCloseRepository } from "./accounting/postgres-annual-close.repository.js";
 import { createApiServices } from "./app-services.js";
 import { createApiServer } from "./http-server.js";
+import { parseFlag, parsePort, parseSessionTtlHours, type Parsed } from "./config.js";
+
+function required<T>(result: Parsed<T>): T {
+  if (!result.ok) throw new Error(`${result.message} Ejecuta \`npm run doctor\` para revisar la configuración.`);
+  return result.value;
+}
 
 const host = process.env.API_HOST ?? "127.0.0.1";
-const port = Number(process.env.API_PORT ?? "3000");
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error("API_PORT debe ser un puerto válido entre 1 y 65535.");
-}
+const port = required(parsePort(process.env.API_PORT));
 const production = process.env.NODE_ENV === "production";
 
 // Lanza error en producción si falta DATABASE_URL: nunca arranca con datos en memoria.
@@ -25,10 +28,8 @@ function loadServerCertificate(): CertificateData | undefined {
 }
 
 const sunatEnvironment = process.env.SUNAT_ENVIRONMENT === "production" ? "production" : "beta";
-const sessionHours = Number(process.env.API_SESSION_TTL_HOURS ?? "12");
-if (!Number.isFinite(sessionHours) || sessionHours <= 0 || sessionHours > 24 * 30) {
-  throw new Error("API_SESSION_TTL_HOURS debe ser un número de horas entre 0 y 720.");
-}
+const sessionHours = required(parseSessionTtlHours(process.env.API_SESSION_TTL_HOURS));
+const allowSignup = required(parseFlag("API_ALLOW_SIGNUP", process.env.API_ALLOW_SIGNUP));
 if (process.env.API_BEARER_TOKEN) {
   process.stderr.write("[api] API_BEARER_TOKEN ya no se usa: la API exige inicio de sesión por usuario. Quítalo de .env.\n");
 }
@@ -42,7 +43,7 @@ const services = createApiServices(
     requireCertificate: production,
   },
   {
-    allowSignup: process.env.API_ALLOW_SIGNUP === "true",
+    allowSignup,
     sessionTtlMs: sessionHours * 60 * 60 * 1000,
   },
 );
