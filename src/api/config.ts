@@ -38,3 +38,26 @@ export function parseFlag(name: string, raw: string | undefined): Parsed<boolean
   if (text === "true") return { ok: true, value: true };
   return { ok: false, message: `${name}="${raw}" no es válido: usa true o false (en minúsculas).` };
 }
+
+export const DEFAULT_QUEUE_INTERVAL_SECONDS = 5;
+export const DEFAULT_QUEUE_MAX_ATTEMPTS = 8;
+
+function parseIntegerInRange(name: string, raw: string | undefined, fallback: number, min: number, max: number): Parsed<number> {
+  if (raw === undefined || raw.trim() === "") return { ok: true, value: fallback };
+  const text = raw.trim();
+  const value = /^\d+$/.test(text) ? Number(text) : NaN;
+  if (!Number.isInteger(value) || value < min || value > max) {
+    return { ok: false, message: `${name}="${raw}" no es válido: debe ser un número entero entre ${min} y ${max}.` };
+  }
+  return { ok: true, value };
+}
+
+/** Segundos entre vueltas del trabajador de la cola SUNAT cuando no hay trabajo. */
+export function parseQueueIntervalSeconds(raw: string | undefined): Parsed<number> {
+  return parseIntegerInRange("SUNAT_QUEUE_INTERVAL_SECONDS", raw, DEFAULT_QUEUE_INTERVAL_SECONDS, 1, 3600);
+}
+
+/** Intentos de envío antes de dar un trabajo por fallido. */
+export function parseQueueMaxAttempts(raw: string | undefined): Parsed<number> {
+  return parseIntegerInRange("SUNAT_QUEUE_MAX_ATTEMPTS", raw, DEFAULT_QUEUE_MAX_ATTEMPTS, 1, 100);
+}

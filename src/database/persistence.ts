@@ -24,6 +24,10 @@ import {
 import { PostgresCompanyCredentialRepository } from './postgres/postgres-company-credential.repository.js';
 import { ISunatBatchRepository, MemorySunatBatchRepository } from './repositories/sunat-batch.repository.js';
 import { PostgresSunatBatchRepository } from './postgres/postgres-sunat-batch.repository.js';
+import { ISunatJobRepository, MemorySunatJobRepository } from './repositories/sunat-job.repository.js';
+import { PostgresSunatJobRepository } from './postgres/postgres-sunat-job.repository.js';
+import { ICpeArtifactRepository, MemoryCpeArtifactRepository } from './repositories/cpe-artifact.repository.js';
+import { PostgresCpeArtifactRepository } from './postgres/postgres-cpe-artifact.repository.js';
 
 export interface Persistence {
   kind: 'postgres' | 'memory';
@@ -40,6 +44,10 @@ export interface Persistence {
   credentials: ICompanyCredentialRepository;
   /** Resúmenes diarios (RC) y comunicaciones de baja (RA). */
   sunatBatches: ISunatBatchRepository;
+  /** Cola de envíos y consultas de ticket a SUNAT. */
+  sunatJobs: ISunatJobRepository;
+  /** XML firmado y CDR de cada comprobante. */
+  cpeArtifacts: ICpeArtifactRepository;
   close(): Promise<void>;
 }
 
@@ -79,6 +87,8 @@ export function createPersistence(options: PersistenceOptions = {}): Persistence
     loginAttempts: new MemoryLoginAttemptRepository(),
     credentials: new MemoryCompanyCredentialRepository(async (id) => (await companies.findById(id)) !== null),
     sunatBatches: new MemorySunatBatchRepository(),
+    sunatJobs: new MemorySunatJobRepository(),
+    cpeArtifacts: new MemoryCpeArtifactRepository(),
     close: async () => undefined,
   };
 }
@@ -96,6 +106,8 @@ function postgresPersistence(pool: Pool, close: () => Promise<void>): Persistenc
     loginAttempts: new PostgresLoginAttemptRepository(pool),
     credentials: new PostgresCompanyCredentialRepository(pool),
     sunatBatches: new PostgresSunatBatchRepository(pool),
+    sunatJobs: new PostgresSunatJobRepository(pool),
+    cpeArtifacts: new PostgresCpeArtifactRepository(pool),
     close,
   };
 }
