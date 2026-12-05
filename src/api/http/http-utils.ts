@@ -4,6 +4,7 @@ import { DuplicatePurchaseError } from "../../database/repositories/purchase.rep
 import { ConcurrentPeriodChangeError } from "../../database/repositories/accounting-ledger.repository.js";
 import { CpeValidationError } from "../../modules/printing/cpe-validator.js";
 import { MembershipRuleError } from "../../modules/auth/permissions.js";
+import { CredentialError, type CredentialErrorCode } from "../../modules/credentials/company-credentials.service.js";
 import { AccessDeniedError, DuplicateUserError, UserNotFoundError } from "../../modules/auth/types.js";
 
 const MEMBERSHIP_STATUS: Record<MembershipRuleError["code"], number> = {
@@ -11,6 +12,16 @@ const MEMBERSHIP_STATUS: Record<MembershipRuleError["code"], number> = {
   LAST_OWNER: 409,
   NOT_A_MEMBER: 404,
   NO_CHANGE: 409,
+};
+
+const CREDENTIAL_STATUS: Record<CredentialErrorCode, number> = {
+  ENCRYPTION_NOT_CONFIGURED: 503,
+  INVALID_CERTIFICATE: 422,
+  CERTIFICATE_EXPIRED: 422,
+  CERTIFICATE_NOT_YET_VALID: 422,
+  INVALID_SOL_CREDENTIALS: 422,
+  CREDENTIAL_NOT_FOUND: 404,
+  CREDENTIAL_UNREADABLE: 503,
 };
 
 export const DEFAULT_MAX_BODY_BYTES = 32 * 1024;
@@ -197,6 +208,7 @@ export function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof AccessDeniedError) return new ApiError(403, "FORBIDDEN", error.message);
   if (error instanceof MembershipRuleError) return new ApiError(MEMBERSHIP_STATUS[error.code], error.code, error.message);
   if (error instanceof DuplicateUserError) return new ApiError(409, "EMAIL_TAKEN", "Ya existe una cuenta con ese correo.");
+  if (error instanceof CredentialError) return new ApiError(CREDENTIAL_STATUS[error.code], error.code, error.message);
   if (error instanceof UserNotFoundError) return new ApiError(404, "USER_NOT_FOUND", "Usuario no encontrado.");
   if (isDatabaseError(error)) {
     if (error.code === "23505") return new ApiError(409, "CONFLICT", "El registro ya existe.");

@@ -6,6 +6,9 @@ import { createPersistence } from "../../../database/persistence.js";
 import { companyDto } from "../../../database/__tests__/fixtures.js";
 import { createTestDatabase, type TestDatabase, truncateAll } from "../../../database/__tests__/helpers/pg-test-database.js";
 import { parseFlag, parsePort, parseSessionTtlHours } from "../../config.js";
+import { CredentialCipher, CredentialKeyRing } from "../../../modules/credentials/credential-cipher.js";
+import { CompanyCredentialsService } from "../../../modules/credentials/company-credentials.service.js";
+import { testMasterKey } from "../../../modules/credentials/__tests__/test-certificates.js";
 import { type CheckResult, formatReport, loadEnvFile, maskDatabaseUrl, runDoctor } from "../doctor.js";
 
 const MIGRATIONS = path.resolve(process.cwd(), "supabase/migrations");
@@ -111,6 +114,21 @@ describe("Diagnóstico sin base de datos", () => {
     expect(find(results, /No se revisaron/)).toBeDefined();
   });
 
+  it("revisa la clave maestra de credenciales: falta, mal escrita o configurada", async () => {
+    const base = { API_SESSION_TTL_HOURS: "12" };
+    const dev = await runDoctor({ env: { ...base, NODE_ENV: "development" }, migrationsDir: MIGRATIONS });
+    expect(find(dev, /CREDENTIALS_MASTER_KEY no está configurada/)?.status).toBe("warn");
+    const prod = await runDoctor({ env: { ...base, NODE_ENV: "production" }, migrationsDir: MIGRATIONS });
+    expect(find(prod, /Falta CREDENTIALS_MASTER_KEY en producción/)?.fix?.[0]).toMatch(/credentials:keygen/);
+    const bad = await runDoctor({ env: { ...base, CREDENTIALS_MASTER_KEY: "corta" }, migrationsDir: MIGRATIONS });
+    expect(errors(bad).some((result) => /CREDENTIALS_MASTER_KEY/.test(result.title + (result.detail ?? "")))).toBe(true);
+    const key = testMasterKey(3).toString("base64");
+    const ok = await runDoctor({ env: { ...base, CREDENTIALS_MASTER_KEY: key }, migrationsDir: MIGRATIONS });
+    const configured = find(ok, /Clave maestra de credenciales configurada \(ID k1\)/);
+    expect(configured?.status).toBe("ok");
+    expect(JSON.stringify(ok)).not.toContain(key);
+  });
+
   it("oculta la contraseña de la URL", () => {
     expect(maskDatabaseUrl(new URL("postgresql://postgres:abc@h:5432/db"))).toBe("postgresql://postgres:****@h:5432/db");
   });
@@ -187,5 +205,26 @@ describe.skipIf(!adminUrl)("Diagnóstico con PostgreSQL", () => {
     const results = await runDoctor({ env: { DATABASE_URL: url.toString() }, migrationsDir: MIGRATIONS });
     expect(find(results, /rechazó el usuario o la contraseña/)?.status).toBe("error");
     expect(JSON.stringify(results)).not.toContain("incorrecta");
+  });
+
+  it("avisa de credenciales cifradas con claves anteriores o desconocidas", async () => {
+    const persistence = createPersistence({ pool: db.pool });
+    const company = await persistence.companies.create(companyDto());
+    const k1 = testMasterKey(1).toString("base64");
+    const k2 = testMasterKey(2).toString("base64");
+    const old = new CompanyCredentialsService(persistence.credentials, { cipher: new CredentialCipher(new CredentialKeyRing({ id: "k1", key: testMasterKey(1) })) });
+    await old.setSolCredentials(company, null, { solUser: "USUARIO1", solPassword: "secreta" });
+
+    const same = await runDoctor({ env: { ...env(), CREDENTIALS_MASTER_KEY: k1 }, migrationsDir: MIGRATIONS });
+    expect(find(same, /1 credencial\(es\) guardadas, todas cifradas con la clave activa/)?.status).toBe("ok");
+
+    const rotating = await runDoctor({ env: { ...env(), CREDENTIALS_MASTER_KEY: k2, CREDENTIALS_KEY_ID: "k2", CREDENTIALS_PREVIOUS_KEYS: `k1:${k1}` }, migrationsDir: MIGRATIONS });
+    const pending = find(rotating, /siguen cifradas con una clave anterior \(k1\)/);
+    expect(pending?.status).toBe("warn");
+    expect(pending?.fix?.join(" ")).toMatch(/credentials:rotate/);
+
+    const lost = await runDoctor({ env: { ...env(), CREDENTIALS_MASTER_KEY: k2, CREDENTIALS_KEY_ID: "k2" }, migrationsDir: MIGRATIONS });
+    expect(find(lost, /claves que este servidor no tiene \(k1\)/)?.status).toBe("error");
+    expect(JSON.stringify([same, rotating, lost])).not.toMatch(new RegExp(`${k1}|${k2}|secreta`));
   });
 });

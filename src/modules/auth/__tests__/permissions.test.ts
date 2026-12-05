@@ -26,15 +26,23 @@ describe("matriz de permisos por rol", () => {
   });
 
   it("el facturador solo emite y consulta comprobantes", () => {
-    expect(permissionsForRole("BILLING")).toEqual(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat"]);
+    expect(permissionsForRole("BILLING")).toEqual(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat", "credentials:read"]);
     expect(roleHasPermission("BILLING", "accounting:read")).toBe(false);
     expect(roleHasPermission("BILLING", "purchases:read")).toBe(false);
+  });
+
+  it("solo titular y administrador administran credenciales; nadie más las cambia", () => {
+    for (const role of ["OWNER", "ADMIN"] as CompanyRole[]) expect(roleHasPermission(role, "credentials:manage")).toBe(true);
+    for (const role of ["ACCOUNTANT", "BILLING", "VIEWER"] as CompanyRole[]) expect(roleHasPermission(role, "credentials:manage")).toBe(false);
+    expect(roleHasPermission("ACCOUNTANT", "credentials:read")).toBe(true);
+    expect(roleHasPermission("BILLING", "credentials:read")).toBe(true);
   });
 
   it("consulta no tiene ningún permiso de escritura", () => {
     const writes = permissionsForRole("VIEWER").filter((p) => !p.endsWith(":read"));
     expect(writes).toEqual([]);
     expect(roleHasPermission("VIEWER", "members:read")).toBe(false);
+    expect(roleHasPermission("VIEWER", "credentials:read")).toBe(false);
   });
 });
 

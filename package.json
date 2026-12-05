@@ -12,7 +12,9 @@
     "api:start": "node --env-file=.env dist/api/main.js",
     "doctor": "node --import tsx src/api/cli/doctor.ts",
     "test:db": "vitest run src/database src/api src/modules/auth",
-    "user:create": "node --env-file=.env --import tsx src/api/cli/create-user.ts"
+    "user:create": "node --env-file=.env --import tsx src/api/cli/create-user.ts",
+    "credentials:keygen": "node --import tsx src/api/cli/credentials-keygen.ts",
+    "credentials:rotate": "node --env-file=.env --import tsx src/api/cli/credentials-rotate.ts"
   },
   "keywords": [],
   "author": "",

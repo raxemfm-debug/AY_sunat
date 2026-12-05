@@ -156,10 +156,13 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
     if (sendToSunat && !roleHasPermission(role, "cpe:send_sunat")) {
       throw new ApiError(403, "FORBIDDEN", "Tu rol en esta empresa no permite enviar comprobantes a SUNAT.");
     }
-    if ((settings.requireCertificate || sendToSunat) && !settings.certificate) {
-      throw new ApiError(503, "CERTIFICATE_NOT_CONFIGURED", "Configura el certificado digital del servidor antes de emitir.");
+    // Certificado propio de la empresa (cifrado) o, si no tiene, el del servidor.
+    const certificate = (await services.credentials.getSigningCertificate(company.id)) ?? settings.certificate;
+    if ((settings.requireCertificate || sendToSunat) && !certificate) {
+      throw new ApiError(503, "CERTIFICATE_NOT_CONFIGURED", "Sube el certificado digital de la empresa (PUT /api/companies/:id/credentials/certificate) antes de emitir.");
     }
-    if (sendToSunat && settings.sunatEnvironment === "production" && !(company.solUserEncrypted && company.solPassEncrypted)) {
+    const solCredentials = sendToSunat ? await services.credentials.getSolCredentials(company.id) : null;
+    if (sendToSunat && settings.sunatEnvironment === "production" && !solCredentials) {
       throw new ApiError(422, "SOL_CREDENTIALS_MISSING", "La empresa no tiene credenciales SOL configuradas para producción.");
     }
 
@@ -169,6 +172,8 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
       generatePdf: files.has("pdf"),
       generateTicket: files.has("ticket"),
       sunatEnvironment: settings.sunatEnvironment,
+      certificateData: certificate,
+      solCredentials: solCredentials ?? undefined,
     });
     sendJson(response, 201, toEmitResponse(result, files));
   });

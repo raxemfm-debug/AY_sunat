@@ -18,9 +18,11 @@ Si la API no arranca o no se conecta, ejecuta primero `npm run doctor` ([diagnos
   Quien no es miembro recibe 404, como si la empresa no existiera; un miembro sin permiso recibe 403.
 - Quién cerró o reabrió un período se toma de la sesión, no del cuerpo de la solicitud.
 - Fuera de localhost, publica la API solo detrás de HTTPS: el token viaja en cada solicitud.
-- Las credenciales SOL nunca se aceptan ni se devuelven por la API (`hasSolCredentials` indica si existen).
-- El certificado digital se carga en el servidor (`SUNAT_CERT_PATH`); nunca viaja en una solicitud.
-  En producción no se firma sin certificado propio.
+- El certificado digital y la Clave SOL de cada empresa se guardan cifrados (AES-256-GCM) con `CREDENTIALS_MASTER_KEY`
+  y **nunca se devuelven**: la API solo informa metadatos (vigencia, huella, usuario enmascarado).
+  `hasCertificate` y `hasSolCredentials` indican si existen. Ver [credenciales-empresa.md](credenciales-empresa.md).
+- `SUNAT_CERT_PATH` queda como certificado de respaldo del servidor para empresas sin certificado propio.
+  En producción no se firma sin certificado ni se envía sin la Clave SOL de la empresa.
 - El envío a SUNAT está apagado por defecto (`SUNAT_SEND_ENABLED=false`).
 - Los errores internos responden `500 INTERNAL_ERROR` sin detalles; el detalle queda en el log del servidor.
 - `API_BEARER_TOKEN` (token compartido) ya no se usa.
@@ -74,6 +76,18 @@ por correo sigue funcionando igual.
 | `POST /api/companies/:companyId/members` | `members:manage` · `{ email, role }`; el usuario debe tener cuenta |
 | `PATCH /api/companies/:companyId/members/:userId` | `members:manage` · `{ role }` |
 | `DELETE /api/companies/:companyId/members/:userId` | `members:manage`, o cualquier miembro para retirarse a sí mismo |
+
+### Certificado y Clave SOL de una empresa
+
+| Método y ruta | Permiso |
+| --- | --- |
+| `GET /api/companies/:companyId/credentials` | `credentials:read` · estado sin secretos |
+| `GET /api/companies/:companyId/credentials/events` | `credentials:read` · historial de cambios |
+| `PUT /api/companies/:companyId/credentials/certificate` | `credentials:manage` · `{ pfxBase64, password }` (PFX/P12, máx. 64 KB) |
+| `PUT /api/companies/:companyId/credentials/sol` | `credentials:manage` · `{ solUser, solPassword }` |
+| `DELETE /api/companies/:companyId/credentials/certificate` o `/sol` | `credentials:manage` |
+
+Sin `CREDENTIALS_MASTER_KEY` el estado se puede consultar, pero guardar responde `503 ENCRYPTION_NOT_CONFIGURED`.
 
 ### Empresas
 

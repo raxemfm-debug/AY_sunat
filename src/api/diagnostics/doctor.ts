@@ -3,11 +3,12 @@ import path from "node:path";
 import { parseEnv } from "node:util";
 import pg from "pg";
 import { MAX_SESSION_TTL_HOURS, parseFlag, parsePort, parseSessionTtlHours } from "../config.js";
+import { parseCredentialKeyRing } from "../../modules/credentials/key-config.js";
 
 export type CheckStatus = "ok" | "warn" | "error" | "info";
 
 export interface CheckResult {
-  section: "Archivo .env" | "Configuración" | "Base de datos" | "Migraciones" | "Usuarios y sesiones";
+  section: "Archivo .env" | "Configuración" | "Base de datos" | "Migraciones" | "Usuarios y sesiones" | "Credenciales";
   status: CheckStatus;
   title: string;
   detail?: string;
@@ -67,6 +68,7 @@ export async function runDoctor(input: DoctorInput): Promise<CheckResult[]> {
   try {
     const tablesOk = await checkMigrations(db.client, input.migrationsDir, db.local, results);
     if (tablesOk) await checkUsers(db.client, env, results);
+    if (tablesOk) await checkStoredCredentials(db.client, env, results);
     else results.push({ section: "Usuarios y sesiones", status: "info", title: "No se revisaron: faltan tablas." });
   } finally {
     await db.client.end().catch(() => undefined);
@@ -150,6 +152,8 @@ function checkConfiguration(env: NodeJS.ProcessEnv, results: CheckResult[]): voi
   } else {
     results.push({ section: "Usuarios y sesiones", status: "ok", title: signup.value ? "Registro libre activado (POST /api/auth/register)." : "Registro libre desactivado; las cuentas se crean con `npm run user:create`." });
   }
+
+  checkCredentialKey(env, production, results);
 
   if (env.API_BEARER_TOKEN) {
     results.push({ section: "Usuarios y sesiones", status: "warn", title: "API_BEARER_TOKEN ya no se usa.", detail: "La API exige inicio de sesión por usuario.", fix: ["Borra la línea API_BEARER_TOKEN del .env."] });
@@ -371,11 +375,85 @@ async function checkUsers(client: pg.Client, env: NodeJS.ProcessEnv, results: Ch
 }
 
 // ---------------------------------------------------------------------------
+// Credenciales por empresa
+
+const KEYGEN_FIX = "Genera una clave con `npm run credentials:keygen`, copia la línea a tu .env y guárdala también en un gestor de contraseñas.";
+
+function checkCredentialKey(env: NodeJS.ProcessEnv, production: boolean, results: CheckResult[]): void {
+  const section = "Credenciales" as const;
+  const config = parseCredentialKeyRing(env);
+  if (!config.ok) {
+    results.push({ section, status: "error", title: config.message, detail: "La API no arranca con este valor.", fix: [KEYGEN_FIX] });
+    return;
+  }
+  if (!config.ring) {
+    results.push(production
+      ? { section, status: "error", title: "Falta CREDENTIALS_MASTER_KEY en producción.", detail: "La API no arranca: no podría guardar ni usar certificados ni Claves SOL.", fix: [KEYGEN_FIX] }
+      : { section, status: "warn", title: "CREDENTIALS_MASTER_KEY no está configurada.", detail: "La API arranca, pero no podrá guardar certificados ni Claves SOL por empresa.", fix: [KEYGEN_FIX] });
+    return;
+  }
+  const previous = config.ring.keyIds().filter((id) => id !== config.ring!.activeKeyId);
+  results.push({
+    section, status: "ok",
+    title: `Clave maestra de credenciales configurada (ID ${config.ring.activeKeyId}).`,
+    detail: previous.length ? `Claves anteriores solo para descifrar: ${previous.join(", ")}.` : undefined,
+  });
+}
+
+async function checkStoredCredentials(client: pg.Client, env: NodeJS.ProcessEnv, results: CheckResult[]): Promise<void> {
+  const section = "Credenciales" as const;
+  const exists = await client.query<{ present: boolean }>(`SELECT to_regclass('private.company_credentials') IS NOT NULL AS present`);
+  if (!exists.rows[0]?.present) return;
+  const rows = await client.query<{ key_id: string; total: string }>(
+    `SELECT key_id, count(*)::text AS total FROM private.company_credentials GROUP BY key_id ORDER BY key_id`,
+  );
+  const total = rows.rows.reduce((sum, row) => sum + Number(row.total), 0);
+  if (total === 0) {
+    results.push({ section, status: "info", title: "Ninguna empresa tiene certificado ni Clave SOL guardados todavía." });
+    return;
+  }
+  const config = parseCredentialKeyRing(env);
+  const ring = config.ok ? config.ring : null;
+  const known = new Set(ring?.keyIds() ?? []);
+  const unknown = rows.rows.filter((row) => !known.has(row.key_id));
+  const old = rows.rows.filter((row) => known.has(row.key_id) && row.key_id !== ring?.activeKeyId);
+  if (unknown.length > 0) {
+    results.push({
+      section, status: "error",
+      title: `${unknown.reduce((s, r) => s + Number(r.total), 0)} credencial(es) cifradas con claves que este servidor no tiene (${unknown.map((r) => r.key_id).join(", ")}).`,
+      detail: "No se podrán usar para firmar ni enviar a SUNAT.",
+      fix: [
+        "Si cambiaste la clave, pon la anterior en `CREDENTIALS_PREVIOUS_KEYS=id:clave` y ejecuta `npm run credentials:rotate`.",
+        "Si la clave se perdió, vuelve a subir el certificado y la Clave SOL de esas empresas.",
+      ],
+    });
+  }
+  if (old.length > 0) {
+    results.push({
+      section, status: "warn",
+      title: `${old.reduce((s, r) => s + Number(r.total), 0)} credencial(es) siguen cifradas con una clave anterior (${old.map((r) => r.key_id).join(", ")}).`,
+      fix: ["Ejecuta `npm run credentials:rotate` y luego quita esa clave de CREDENTIALS_PREVIOUS_KEYS."],
+    });
+  }
+  if (unknown.length === 0 && old.length === 0) {
+    results.push({ section, status: "ok", title: `${total} credencial(es) guardadas, todas cifradas con la clave activa.` });
+  }
+  const expiring = await client.query<{ total: string }>(
+    `SELECT count(*)::text AS total FROM private.company_credentials
+     WHERE kind = 'CERTIFICATE' AND (metadata->>'validTo')::timestamptz < now() + interval '30 days'`,
+  );
+  const soon = Number(expiring.rows[0]?.total ?? 0);
+  if (soon > 0) {
+    results.push({ section, status: "warn", title: `${soon} certificado(s) vencidos o por vencer en menos de 30 días.`, fix: ["Revisa `GET /api/companies/:id/credentials` y sube el certificado renovado."] });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Reporte
 
 const ICONS: Record<CheckStatus, string> = { ok: "✔", warn: "⚠", error: "✖", info: "·" };
 
-const SECTION_ORDER: CheckResult["section"][] = ["Archivo .env", "Configuración", "Base de datos", "Migraciones", "Usuarios y sesiones"];
+const SECTION_ORDER: CheckResult["section"][] = ["Archivo .env", "Configuración", "Base de datos", "Migraciones", "Usuarios y sesiones", "Credenciales"];
 
 export function formatReport(results: CheckResult[]): string {
   const lines: string[] = ["", "Diagnóstico de AY Sunat", ""];

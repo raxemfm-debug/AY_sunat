@@ -8,6 +8,7 @@ import { registerAnnualCloseRoutes } from "./routes/annual-close.routes.js";
 import { registerAuthRoutes } from "./routes/auth.routes.js";
 import { registerCompanyRoutes } from "./routes/companies.routes.js";
 import { registerCpeRoutes } from "./routes/cpe.routes.js";
+import { registerCredentialRoutes } from "./routes/credentials.routes.js";
 import { registerMemberRoutes } from "./routes/members.routes.js";
 import { registerPurchaseRoutes } from "./routes/purchases.routes.js";
 
@@ -39,6 +40,7 @@ export function createApiServer(input: ApiServerOptions): Server {
   registerAuthRoutes(router, services);
   registerCompanyRoutes(router, services);
   registerMemberRoutes(router, services);
+  registerCredentialRoutes(router, services);
   registerCpeRoutes(router, services);
   registerPurchaseRoutes(router, services);
   registerAccountingRoutes(router, services);
