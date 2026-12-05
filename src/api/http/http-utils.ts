@@ -6,6 +6,18 @@ import { CpeValidationError } from "../../modules/printing/cpe-validator.js";
 import { MembershipRuleError } from "../../modules/auth/permissions.js";
 import { CredentialError, type CredentialErrorCode } from "../../modules/credentials/company-credentials.service.js";
 import { AccessDeniedError, DuplicateUserError, UserNotFoundError } from "../../modules/auth/types.js";
+import { SunatBatchError, type BatchErrorCode } from "../../modules/sunat-batch/sunat-batch.service.js";
+
+const BATCH_STATUS: Record<BatchErrorCode, number> = {
+  NOTHING_TO_SUMMARIZE: 422,
+  CPE_NOT_ELIGIBLE: 422,
+  CPE_NOT_FOUND: 404,
+  BATCH_CONFLICT: 409,
+  DEADLINE_EXCEEDED: 422,
+  TOO_MANY_DOCUMENTS: 422,
+  INVALID_STATE: 409,
+  INVALID_INPUT: 400,
+};
 
 const MEMBERSHIP_STATUS: Record<MembershipRuleError["code"], number> = {
   FORBIDDEN: 403,
@@ -33,6 +45,8 @@ export class ApiError extends Error {
     public readonly statusCode: number,
     public readonly code: string,
     message: string,
+    /** Datos estructurados para el cliente (ej. qué comprobantes no son válidos). */
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -209,6 +223,7 @@ export function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof MembershipRuleError) return new ApiError(MEMBERSHIP_STATUS[error.code], error.code, error.message);
   if (error instanceof DuplicateUserError) return new ApiError(409, "EMAIL_TAKEN", "Ya existe una cuenta con ese correo.");
   if (error instanceof CredentialError) return new ApiError(CREDENTIAL_STATUS[error.code], error.code, error.message);
+  if (error instanceof SunatBatchError) return new ApiError(BATCH_STATUS[error.code], error.code, error.message, error.details);
   if (error instanceof UserNotFoundError) return new ApiError(404, "USER_NOT_FOUND", "Usuario no encontrado.");
   if (isDatabaseError(error)) {
     if (error.code === "23505") return new ApiError(409, "CONFLICT", "El registro ya existe.");

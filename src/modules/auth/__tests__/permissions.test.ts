@@ -26,7 +26,7 @@ describe("matriz de permisos por rol", () => {
   });
 
   it("el facturador solo emite y consulta comprobantes", () => {
-    expect(permissionsForRole("BILLING")).toEqual(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat", "credentials:read"]);
+    expect(permissionsForRole("BILLING")).toEqual(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat", "cpe:void", "credentials:read"]);
     expect(roleHasPermission("BILLING", "accounting:read")).toBe(false);
     expect(roleHasPermission("BILLING", "purchases:read")).toBe(false);
   });

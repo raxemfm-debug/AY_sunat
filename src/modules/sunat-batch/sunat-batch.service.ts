@@ -1,0 +1,438 @@
+import JSZip from 'jszip';
+import type { CompanyEntity, CpeDocumentEntity } from '../../database/repositories/types.js';
+import type { ICpeRepository } from '../../database/repositories/cpe.repository.js';
+import {
+  BatchLineConflictError,
+  type ISunatBatchRepository,
+  type SunatBatchEntity,
+  type SunatBatchFilter,
+  type SunatBatchLineEntity,
+} from '../../database/repositories/sunat-batch.repository.js';
+import { signUblXml } from '../signing/xml-signer.js';
+import type { CertificateData } from '../signing/types.js';
+import { SunatSoapClient } from '../sunat-soap/sunat-soap-client.js';
+import { limaDateTime } from '../cpe/cpe-orchestrator.js';
+import { batchFileBaseName, buildSummaryDocumentsXml, buildVoidedDocumentsXml } from './batch-xml.js';
+import { MAX_BATCH_LINES, type SummaryLineInput, type SunatBatchKind } from './types.js';
+
+export type BatchErrorCode =
+  | 'NOTHING_TO_SUMMARIZE'
+  | 'CPE_NOT_ELIGIBLE'
+  | 'CPE_NOT_FOUND'
+  | 'BATCH_CONFLICT'
+  | 'DEADLINE_EXCEEDED'
+  | 'TOO_MANY_DOCUMENTS'
+  | 'INVALID_STATE'
+  | 'INVALID_INPUT';
+
+export class SunatBatchError extends Error {
+  constructor(
+    public readonly code: BatchErrorCode,
+    message: string,
+    public readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = 'SunatBatchError';
+  }
+}
+
+export interface SunatSendContext {
+  environment: 'beta' | 'production';
+  /** Usuario y clave SOL de la empresa; en beta, sin ellos se usa MODDATOS. */
+  sol?: { usuarioSol: string; claveSol: string } | null;
+  fetchFn?: typeof fetch;
+  customUrl?: string;
+}
+
+export interface SunatBatchServiceOptions {
+  /**
+   * Días calendario, contados desde la emisión, para informar/dar de baja (referencial: 7).
+   * Confírmalo con la normativa vigente antes de producción.
+   */
+  maxDaysAfterIssue?: number;
+  now?: () => Date;
+}
+
+export interface BatchWithLines {
+  batch: SunatBatchEntity;
+  lines: SunatBatchLineEntity[];
+}
+
+export interface VoidRequestItem {
+  cpeId: string;
+  reason: string;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const SIGNED_STATUSES = ['FIRMADO_XML'];
+const ACCEPTED_STATUSES = ['ACEPTADO', 'ACEPTADO_CON_OBSERVACIONES'];
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** Boletas y notas de crédito de boleta van en resumen diario; facturas y sus notas, en comunicación de baja. */
+export function belongsToSummary(doc: Pick<CpeDocumentEntity, 'cpeType' | 'series'>): boolean {
+  return doc.cpeType === '03' || (doc.cpeType === '07' && doc.series.startsWith('B'));
+}
+
+function creditNoteReference(doc: CpeDocumentEntity): SummaryLineInput['reference'] | null {
+  const info = (doc.rawPayload as { creditNoteInfo?: { modifiedDocType?: string; modifiedDocSeries?: string; modifiedDocCorrelative?: number | string } }).creditNoteInfo;
+  if (!info || info.modifiedDocType !== '03' || !info.modifiedDocSeries || info.modifiedDocCorrelative === undefined) return null;
+  return { documentType: '03', fullNumber: `${info.modifiedDocSeries}-${String(info.modifiedDocCorrelative).padStart(8, '0')}` };
+}
+
+function toSummaryLine(doc: CpeDocumentEntity, condition: SummaryLineInput['condition']): SummaryLineInput {
+  const reference = doc.cpeType === '07' ? creditNoteReference(doc) : undefined;
+  return {
+    documentType: doc.cpeType as '03' | '07',
+    fullNumber: doc.fullNumber,
+    customerDocType: doc.clientDocType,
+    customerDocNumber: doc.clientDocNumber,
+    condition,
+    currency: doc.currency,
+    totalAmount: doc.totalPagar,
+    gravadas: doc.operacionesGravadas,
+    exoneradas: doc.operacionesExoneradas,
+    inafectas: doc.operacionesInafectas,
+    gratuitas: doc.operacionesGratuitas,
+    igv: doc.montoIgv,
+    reference: reference ?? undefined,
+  };
+}
+
+export async function zipBatchXml(ruc: string, identifier: string, xmlSigned: string): Promise<{ fileName: string; zip: Buffer }> {
+  const base = batchFileBaseName(ruc, identifier);
+  const zip = new JSZip();
+  zip.file(`${base}.xml`, xmlSigned);
+  const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  return { fileName: `${base}.zip`, zip: buffer };
+}
+
+export class SunatBatchService {
+  private readonly maxDays: number;
+  private readonly now: () => Date;
+
+  constructor(
+    private readonly cpeRepo: ICpeRepository,
+    private readonly batchRepo: ISunatBatchRepository,
+    options: SunatBatchServiceOptions = {},
+  ) {
+    this.maxDays = options.maxDaysAfterIssue ?? 7;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  private today(): string {
+    return limaDateTime(this.now()).date;
+  }
+
+  private checkDeadline(issueDate: string, fullNumbers: string[]): void {
+    const today = this.today();
+    if (issueDate > today) throw new SunatBatchError('INVALID_INPUT', `La fecha ${issueDate} es posterior a hoy (${today}).`);
+    const late = daysBetween(issueDate, today);
+    if (late > this.maxDays) {
+      throw new SunatBatchError(
+        'DEADLINE_EXCEEDED',
+        `Pasaron ${late} días desde la emisión (${issueDate}); el plazo configurado es de ${this.maxDays}.`,
+        { issueDate, documents: fullNumbers },
+      );
+    }
+  }
+
+  private async loadCompanyDocs(company: CompanyEntity, ids: string[]): Promise<CpeDocumentEntity[]> {
+    const docs: CpeDocumentEntity[] = [];
+    const missing: string[] = [];
+    for (const id of ids) {
+      const aggregate = await this.cpeRepo.findById(id).catch(() => null);
+      // Un comprobante de otra empresa se trata igual que uno inexistente.
+      if (!aggregate || aggregate.document.companyId !== company.id) missing.push(id);
+      else docs.push(aggregate.document);
+    }
+    if (missing.length) throw new SunatBatchError('CPE_NOT_FOUND', 'Comprobantes no encontrados.', { cpeIds: missing });
+    return docs;
+  }
+
+  private async persist(
+    company: CompanyEntity,
+    kind: SunatBatchKind,
+    referenceDate: string,
+    lines: SunatBatchLineEntity[],
+    certificate: CertificateData,
+    actorUserId: string | undefined,
+    buildXml: (identifier: string, issueDate: string) => string,
+  ): Promise<BatchWithLines> {
+    const issueDate = this.today();
+    try {
+      const batch = await this.batchRepo.create(
+        { companyId: company.id, kind, referenceDate, issueDate, createdBy: actorUserId, lines },
+        async (identifier) => {
+          const signed = signUblXml(buildXml(identifier, issueDate), certificate);
+          return { xmlSigned: signed.signedXml, xmlHash: signed.hashCpe };
+        },
+      );
+      return { batch, lines };
+    } catch (error) {
+      if (error instanceof BatchLineConflictError) {
+        throw new SunatBatchError('BATCH_CONFLICT', error.message, { conflicts: error.conflicts });
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Resumen diario: informa boletas y notas de crédito de boleta firmadas de una fecha.
+   * Sin cpeIds toma todas las pendientes de esa fecha.
+   */
+  async createDailySummary(
+    company: CompanyEntity,
+    input: { referenceDate: string; cpeIds?: string[] },
+    certificate: CertificateData,
+    actorUserId?: string,
+  ): Promise<BatchWithLines> {
+    if (!DATE.test(input.referenceDate)) throw new SunatBatchError('INVALID_INPUT', 'referenceDate debe tener formato YYYY-MM-DD.');
+    let docs: CpeDocumentEntity[];
+    if (input.cpeIds?.length) {
+      if (new Set(input.cpeIds).size !== input.cpeIds.length) throw new SunatBatchError('INVALID_INPUT', 'cpeIds tiene comprobantes repetidos.');
+      docs = await this.loadCompanyDocs(company, input.cpeIds);
+      const problems = docs.flatMap((doc) => {
+        if (!belongsToSummary(doc)) return [{ fullNumber: doc.fullNumber, reason: 'Solo boletas y notas de crédito de boleta van en el resumen diario.' }];
+        if (doc.issueDate !== input.referenceDate) return [{ fullNumber: doc.fullNumber, reason: `Fue emitido el ${doc.issueDate}, no el ${input.referenceDate}.` }];
+        if (!SIGNED_STATUSES.includes(doc.status)) return [{ fullNumber: doc.fullNumber, reason: `Estado ${doc.status}: solo se informan comprobantes firmados y aún no informados.` }];
+        return [];
+      });
+      if (problems.length) throw new SunatBatchError('CPE_NOT_ELIGIBLE', 'Hay comprobantes que no pueden ir en este resumen.', { problems });
+    } else {
+      const candidates = await Promise.all(
+        ['03', '07'].map((cpeType) =>
+          this.cpeRepo.listByCompany(company.id, { cpeType, startDate: input.referenceDate, endDate: input.referenceDate, status: 'FIRMADO_XML', limit: MAX_BATCH_LINES + 1 }),
+        ),
+      );
+      const pending = await this.withoutActiveLines(candidates.flat().filter(belongsToSummary));
+      docs = pending.sort((a, b) => a.fullNumber.localeCompare(b.fullNumber));
+      if (!docs.length) throw new SunatBatchError('NOTHING_TO_SUMMARIZE', `No hay boletas ni notas pendientes de informar del ${input.referenceDate}.`);
+    }
+    if (docs.length > MAX_BATCH_LINES) {
+      throw new SunatBatchError('TOO_MANY_DOCUMENTS', `Un resumen admite hasta ${MAX_BATCH_LINES} comprobantes; envía la lista en partes con cpeIds.`);
+    }
+    const missingRef = docs.filter((doc) => doc.cpeType === '07' && !creditNoteReference(doc));
+    if (missingRef.length) {
+      throw new SunatBatchError('CPE_NOT_ELIGIBLE', 'Notas de crédito sin la boleta que modifican.', {
+        problems: missingRef.map((doc) => ({ fullNumber: doc.fullNumber, reason: 'No se guardó el comprobante que modifica; emítela de nuevo.' })),
+      });
+    }
+    this.checkDeadline(input.referenceDate, docs.map((doc) => doc.fullNumber));
+    const summaryLines = docs.map((doc) => toSummaryLine(doc, '1'));
+    return this.persist(
+      company,
+      'RC',
+      input.referenceDate,
+      docs.map((doc, index) => ({
+        lineNumber: index + 1,
+        cpeId: doc.id,
+        cpeType: doc.cpeType as '03' | '07',
+        fullNumber: doc.fullNumber,
+        action: 'INFORM',
+        conditionCode: '1',
+      })),
+      certificate,
+      actorUserId,
+      (identifier, issueDate) =>
+        buildSummaryDocumentsXml({ issuer: company, id: identifier, referenceDate: input.referenceDate, issueDate, lines: summaryLines }),
+    );
+  }
+
+  /** Quita los que ya están en un lote vigente para informar (selección automática). */
+  private async withoutActiveLines(docs: CpeDocumentEntity[]): Promise<CpeDocumentEntity[]> {
+    if (!docs.length) return docs;
+    const companyId = docs[0].companyId;
+    const taken = new Set<string>();
+    for (const status of ['GENERADO', 'EN_PROCESO', 'ERROR_ENVIO', 'ACEPTADO'] as const) {
+      for (let offset = 0; ; offset += 200) {
+        const page = await this.batchRepo.list(companyId, { kind: 'RC', status, limit: 200, offset });
+        for (const batch of page) {
+          for (const line of await this.batchRepo.getLines(batch.id)) if (line.action === 'INFORM') taken.add(line.cpeId);
+        }
+        if (page.length < 200) break;
+      }
+    }
+    return docs.filter((doc) => !taken.has(doc.id));
+  }
+
+  /**
+   * Baja de comprobantes aceptados. Facturas y sus notas: comunicación de baja (RA).
+   * Boletas y sus notas: resumen diario con estado 3 (anular). Un lote por tipo y fecha de emisión.
+   */
+  async createVoiding(
+    company: CompanyEntity,
+    items: VoidRequestItem[],
+    certificate: CertificateData,
+    actorUserId?: string,
+  ): Promise<BatchWithLines[]> {
+    if (!items.length) throw new SunatBatchError('INVALID_INPUT', 'Indica al menos un comprobante para dar de baja.');
+    if (items.length > MAX_BATCH_LINES) throw new SunatBatchError('TOO_MANY_DOCUMENTS', `Máximo ${MAX_BATCH_LINES} comprobantes por solicitud.`);
+    if (new Set(items.map((item) => item.cpeId)).size !== items.length) throw new SunatBatchError('INVALID_INPUT', 'Hay comprobantes repetidos.');
+    for (const item of items) {
+      const reason = item.reason?.trim() ?? '';
+      if (!reason || reason.length > 100) throw new SunatBatchError('INVALID_INPUT', 'Cada baja necesita un motivo (máximo 100 caracteres).');
+    }
+    const docs = await this.loadCompanyDocs(company, items.map((item) => item.cpeId));
+    const reasons = new Map(items.map((item) => [item.cpeId, item.reason.trim()]));
+    const problems = docs
+      .filter((doc) => !ACCEPTED_STATUSES.includes(doc.status))
+      .map((doc) => ({ fullNumber: doc.fullNumber, reason: `Estado ${doc.status}: solo se da de baja un comprobante aceptado por SUNAT.` }));
+    const unsupported = docs.filter((doc) => !['01', '03', '07'].includes(doc.cpeType));
+    problems.push(...unsupported.map((doc) => ({ fullNumber: doc.fullNumber, reason: `Tipo ${doc.cpeType} no admite baja aquí.` })));
+    const ncWithoutRef = docs.filter((doc) => doc.cpeType === '07' && belongsToSummary(doc) && !creditNoteReference(doc));
+    problems.push(...ncWithoutRef.map((doc) => ({ fullNumber: doc.fullNumber, reason: 'No se guardó la boleta que modifica.' })));
+    if (problems.length) throw new SunatBatchError('CPE_NOT_ELIGIBLE', 'Hay comprobantes que no se pueden dar de baja.', { problems });
+
+    // Agrupar por destino (RC/RA) y fecha de emisión.
+    const groups = new Map<string, { kind: SunatBatchKind; date: string; docs: CpeDocumentEntity[] }>();
+    for (const doc of docs) {
+      const kind: SunatBatchKind = belongsToSummary(doc) ? 'RC' : 'RA';
+      const key = `${kind}|${doc.issueDate}`;
+      if (!groups.has(key)) groups.set(key, { kind, date: doc.issueDate, docs: [] });
+      groups.get(key)!.docs.push(doc);
+    }
+    for (const group of groups.values()) this.checkDeadline(group.date, group.docs.map((doc) => doc.fullNumber));
+
+    const created: BatchWithLines[] = [];
+    for (const group of [...groups.values()].sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind))) {
+      const sorted = group.docs.sort((a, b) => a.fullNumber.localeCompare(b.fullNumber));
+      const lines: SunatBatchLineEntity[] = sorted.map((doc, index) => ({
+        lineNumber: index + 1,
+        cpeId: doc.id,
+        cpeType: doc.cpeType as '01' | '03' | '07',
+        fullNumber: doc.fullNumber,
+        action: 'VOID',
+        conditionCode: group.kind === 'RC' ? '3' : undefined,
+        voidReason: reasons.get(doc.id),
+      }));
+      created.push(
+        await this.persist(company, group.kind, group.date, lines, certificate, actorUserId, (identifier, issueDate) =>
+          group.kind === 'RC'
+            ? buildSummaryDocumentsXml({ issuer: company, id: identifier, referenceDate: group.date, issueDate, lines: sorted.map((doc) => toSummaryLine(doc, '3')) })
+            : buildVoidedDocumentsXml({
+                issuer: company,
+                id: identifier,
+                referenceDate: group.date,
+                issueDate,
+                lines: sorted.map((doc) => ({ documentType: doc.cpeType as '01' | '07', series: doc.series, correlative: doc.correlative, reason: reasons.get(doc.id)! })),
+              }),
+        ),
+      );
+    }
+    return created;
+  }
+
+  async get(company: CompanyEntity, batchId: string): Promise<BatchWithLines | null> {
+    const batch = await this.batchRepo.findById(batchId);
+    if (!batch || batch.companyId !== company.id) return null;
+    return { batch, lines: await this.batchRepo.getLines(batch.id) };
+  }
+
+  list(company: CompanyEntity, filter: SunatBatchFilter): Promise<SunatBatchEntity[]> {
+    return this.batchRepo.list(company.id, filter);
+  }
+
+  private client(company: CompanyEntity, ctx: SunatSendContext): SunatSoapClient {
+    if (ctx.environment === 'production' && !ctx.sol) {
+      throw new SunatBatchError('INVALID_STATE', 'Producción requiere el usuario y la clave SOL de la empresa.');
+    }
+    return new SunatSoapClient({
+      credentials: {
+        ruc: company.ruc,
+        // MODDATOS/moddatos es el usuario genérico de homologación: solo en beta.
+        username: ctx.sol?.usuarioSol ?? 'MODDATOS',
+        password: ctx.sol?.claveSol ?? 'moddatos',
+      },
+      environment: ctx.environment,
+      fetchFn: ctx.fetchFn,
+      customUrl: ctx.customUrl,
+    });
+  }
+
+  /** Envía el lote (sendSummary). Si SUNAT entrega ticket queda EN_PROCESO; si no, ERROR_ENVIO y se puede reintentar. */
+  async send(company: CompanyEntity, batchId: string, ctx: SunatSendContext): Promise<BatchWithLines> {
+    const current = await this.get(company, batchId);
+    if (!current) throw new SunatBatchError('CPE_NOT_FOUND', 'Lote no encontrado.');
+    const { batch } = current;
+    if (batch.status !== 'GENERADO' && batch.status !== 'ERROR_ENVIO') {
+      throw new SunatBatchError('INVALID_STATE', `El lote ${batch.identifier} está ${batch.status}; solo se envía uno GENERADO o con ERROR_ENVIO.`);
+    }
+    const client = this.client(company, ctx);
+    const { fileName, zip } = await zipBatchXml(company.ruc, batch.identifier, batch.xmlSigned);
+    const result = await client.sendSummaryZip(fileName, zip);
+    const now = this.now().toISOString();
+    const updated = result.status === 'TICKET'
+      ? await this.batchRepo.update(batch.id, [batch.status], {
+          status: 'EN_PROCESO', ticket: result.ticket, lastError: null, incrementAttempts: true, sentAt: now,
+        })
+      : await this.batchRepo.update(batch.id, [batch.status], {
+          status: 'ERROR_ENVIO',
+          lastError: result.fault?.sunatErrorCode ? `${result.fault.sunatErrorCode}: ${result.message}` : result.message,
+          incrementAttempts: true,
+        });
+    if (!updated) throw new SunatBatchError('INVALID_STATE', `El lote ${batch.identifier} cambió mientras se enviaba; vuelve a consultarlo.`);
+    return { batch: updated, lines: current.lines };
+  }
+
+  /**
+   * Consulta el ticket (getStatus). Aceptado: los comprobantes quedan ACEPTADO (informados) o DE_BAJA.
+   * Rechazado: los comprobantes quedan libres para un nuevo lote.
+   */
+  async checkStatus(company: CompanyEntity, batchId: string, ctx: SunatSendContext): Promise<BatchWithLines> {
+    const current = await this.get(company, batchId);
+    if (!current) throw new SunatBatchError('CPE_NOT_FOUND', 'Lote no encontrado.');
+    const { batch, lines } = current;
+    if (batch.status !== 'EN_PROCESO' || !batch.ticket) {
+      throw new SunatBatchError('INVALID_STATE', `El lote ${batch.identifier} está ${batch.status}; solo se consulta uno EN_PROCESO.`);
+    }
+    const result = await this.client(company, ctx).getStatus(batch.ticket);
+    const now = this.now().toISOString();
+
+    if (result.status === 'IN_PROCESS' || result.status === 'NETWORK_ERROR' || result.status === 'SOAP_FAULT') {
+      // El ticket sigue vigente: se vuelve a consultar más tarde.
+      const updated = await this.batchRepo.update(batch.id, ['EN_PROCESO'], {
+        status: 'EN_PROCESO',
+        lastError: result.status === 'IN_PROCESS' ? null : result.message,
+      });
+      return { batch: updated ?? batch, lines };
+    }
+
+    const cdr = result.cdr;
+    if (result.status === 'REJECTED') {
+      const updated = await this.batchRepo.update(batch.id, ['EN_PROCESO'], {
+        status: 'RECHAZADO',
+        sunatResponseCode: cdr?.responseCode ?? result.statusCode,
+        sunatDescription: result.message,
+        cdrXml: cdr?.xmlContent,
+        resolvedAt: now,
+      });
+      if (!updated) throw new SunatBatchError('INVALID_STATE', 'El lote cambió durante la consulta; vuelve a consultarlo.');
+      return { batch: updated, lines };
+    }
+
+    // Aceptado: primero los comprobantes (idempotente) y luego el lote, para que un corte no deje el lote aceptado a medias.
+    for (const line of lines) {
+      await this.cpeRepo.updateStatus(line.cpeId, {
+        status: line.action === 'VOID' ? 'DE_BAJA' : 'ACEPTADO',
+        sunatResponseCode: cdr?.responseCode ?? '0',
+        sunatDescription: line.action === 'VOID'
+          ? `Baja aceptada en ${batch.identifier}`
+          : `Informado en ${batch.identifier}`,
+        cdrReceivedAt: now,
+      });
+    }
+    const updated = await this.batchRepo.update(batch.id, ['EN_PROCESO'], {
+      status: 'ACEPTADO',
+      sunatResponseCode: cdr?.responseCode ?? '0',
+      sunatDescription: result.message,
+      cdrXml: cdr?.xmlContent,
+      lastError: null,
+      resolvedAt: now,
+    });
+    if (!updated) throw new SunatBatchError('INVALID_STATE', 'El lote cambió durante la consulta; vuelve a consultarlo.');
+    return { batch: updated, lines };
+  }
+}

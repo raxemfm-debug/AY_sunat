@@ -230,7 +230,10 @@ export class CpeEmissionOrchestrator {
         totalPagar: calculation.totals.totalPagar,
         totalLetras: calculation.totals.totalEnLetras,
         status: "CALCULADO",
-        rawPayload: calculation.sunatXmlReadyPayload,
+        // La referencia de la nota de crédito se guarda para el resumen diario y las bajas.
+        rawPayload: request.creditNoteInfo
+          ? { ...calculation.sunatXmlReadyPayload, creditNoteInfo: request.creditNoteInfo }
+          : calculation.sunatXmlReadyPayload,
       },
       calculation.items.map((it, idx) => ({
         lineNumber: idx + 1,

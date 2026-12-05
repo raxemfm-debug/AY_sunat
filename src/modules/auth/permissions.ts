@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   "cpe:read",
   "cpe:emit",
   "cpe:send_sunat",
+  "cpe:void",
   "purchases:read",
   "purchases:write",
   "accounting:read",
@@ -57,7 +58,8 @@ const ROLE_PERMISSIONS: Record<CompanyRole, ReadonlySet<Permission>> = {
   ]),
   // Facturador y contador ven el estado (vencimiento del certificado), nunca los secretos;
   // solo titular y administrador suben o borran credenciales.
-  BILLING: new Set<Permission>(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat", "credentials:read"]),
+  // El facturador también comunica bajas (anulación de comprobantes ante SUNAT).
+  BILLING: new Set<Permission>(["company:read", "series:read", "cpe:read", "cpe:emit", "cpe:send_sunat", "cpe:void", "credentials:read"]),
   VIEWER: new Set<Permission>(READ_ONLY),
 };
 
