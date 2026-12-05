@@ -11,6 +11,12 @@ import { CompanyCredentialsService } from "../modules/credentials/company-creden
 import { CredentialCipher, CredentialKeyRing } from "../modules/credentials/credential-cipher.js";
 import { SunatBatchService } from "../modules/sunat-batch/sunat-batch.service.js";
 import { generateSelfSignedCertificate } from "../modules/signing/certificate.service.js";
+import type { CompanyEntity } from "../database/repositories/types.js";
+import { CpeSendService } from "../modules/sunat-queue/cpe-send.service.js";
+import type { RetryPolicy } from "../modules/sunat-queue/retry-policy.js";
+import { SunatQueueService } from "../modules/sunat-queue/sunat-queue.service.js";
+import { SunatQueueWorker, type SunatQueueWorkerOptions } from "../modules/sunat-queue/sunat-queue.worker.js";
+import { SunatContextError, type SunatContext } from "../modules/sunat-queue/types.js";
 
 export interface EmissionSettings {
   /** Envío real a SUNAT. Apagado por defecto: la API solo calcula, firma y guarda. */
@@ -27,6 +33,8 @@ export interface EmissionSettings {
   sunatFetch?: typeof fetch;
   /** Días desde la emisión para informar o dar de baja en lote (referencial: 7). */
   batchMaxDaysAfterIssue?: number;
+  /** Reintentos y consultas de ticket de la cola SUNAT. */
+  queuePolicy?: Partial<RetryPolicy>;
 }
 
 export interface AuthSettings {
@@ -54,6 +62,14 @@ export interface ApiServices {
   credentials: CompanyCredentialsService;
   /** Resumen diario (RC) y comunicación de baja (RA). */
   sunatBatches: SunatBatchService;
+  /** Envío de comprobantes ya firmados (sendBill) desde la cola. */
+  cpeSend: CpeSendService;
+  /** Cola de envíos y consultas automáticas de ticket. */
+  sunatQueue: SunatQueueService;
+  /** Entorno y Clave SOL para hablar con SUNAT por una empresa. Lanza SunatContextError si no se puede. */
+  sunatContext(company: CompanyEntity): Promise<SunatContext>;
+  /** Trabajador de la cola sobre estos mismos servicios. */
+  createSunatWorker(options?: SunatQueueWorkerOptions): SunatQueueWorker;
   /** Certificado con el que firmar para una empresa: el suyo, el del servidor o (solo desarrollo) uno autogenerado. */
   signingCertificate(companyId: string): Promise<CertificateData | null>;
 }
@@ -84,6 +100,7 @@ export function createApiServices(
     requireCertificate: settings.requireCertificate ?? false,
     sunatFetch: settings.sunatFetch,
     batchMaxDaysAfterIssue: settings.batchMaxDaysAfterIssue,
+    queuePolicy: settings.queuePolicy,
   };
   const credentials = new CompanyCredentialsService(persistence.credentials, {
     cipher: security.credentialKeyRing ? new CredentialCipher(security.credentialKeyRing) : null,
@@ -97,6 +114,22 @@ export function createApiServices(
     devCertificate ??= generateSelfSignedCertificate("AYSUNAT DESARROLLO").certData;
     return devCertificate;
   };
+  const sunatBatches = new SunatBatchService(persistence.cpe, persistence.sunatBatches, {
+    maxDaysAfterIssue: emissionSettings.batchMaxDaysAfterIssue,
+    now: security.now,
+  });
+  const cpeSend = new CpeSendService(persistence.cpe, persistence.cpeArtifacts, security.now);
+  const sunatQueue = new SunatQueueService(persistence.sunatJobs, cpeSend, sunatBatches, emissionSettings.queuePolicy, security.now);
+  const sunatContext = async (company: CompanyEntity): Promise<SunatContext> => {
+    if (!emissionSettings.sunatSendEnabled) {
+      throw new SunatContextError("SUNAT_SEND_DISABLED", "El envío a SUNAT está desactivado en este servidor (SUNAT_SEND_ENABLED).");
+    }
+    const sol = await credentials.getSolCredentials(company.id);
+    if (emissionSettings.sunatEnvironment === "production" && !sol) {
+      throw new SunatContextError("SOL_CREDENTIALS_MISSING", "La empresa no tiene credenciales SOL configuradas para producción.");
+    }
+    return { environment: emissionSettings.sunatEnvironment, sol, fetchFn: emissionSettings.sunatFetch };
+  };
   return {
     companies: persistence.companies,
     cpe: persistence.cpe,
@@ -105,6 +138,7 @@ export function createApiServices(
       cpeRepo: persistence.cpe,
       defaultCertData: emissionSettings.certificate,
       defaultEnvironment: emissionSettings.sunatEnvironment,
+      artifactRepo: persistence.cpeArtifacts,
     }),
     purchases: new PersistentPurchaseService(persistence.purchases),
     accounting: new PersistentAccountingService(persistence.ledger),
@@ -114,10 +148,19 @@ export function createApiServices(
     authSettings,
     emissionSettings,
     credentials,
-    sunatBatches: new SunatBatchService(persistence.cpe, persistence.sunatBatches, {
-      maxDaysAfterIssue: emissionSettings.batchMaxDaysAfterIssue,
-      now: security.now,
-    }),
+    sunatBatches,
+    cpeSend,
+    sunatQueue,
+    sunatContext,
+    createSunatWorker: (options) => new SunatQueueWorker({
+      jobs: persistence.sunatJobs,
+      queue: sunatQueue,
+      companies: persistence.companies,
+      batchRepo: persistence.sunatBatches,
+      batches: sunatBatches,
+      cpeSend,
+      contextFor: sunatContext,
+    }, { now: security.now, ...options }),
     signingCertificate,
   };
 }

@@ -1,9 +1,16 @@
 import JSZip from 'jszip';
 
-export type FakeOutcome = 'accept' | 'observe' | 'reject' | 'pending' | 'send-fault' | 'network';
+export type FakeOutcome =
+  | 'accept' | 'observe' | 'reject' | 'pending' | 'send-fault' | 'network'
+  /** 0130 "El sistema no puede responder su solicitud": temporal. */
+  | 'busy'
+  /** 0102 "Usuario o contraseña incorrectos": hay que corregir algo. */
+  | 'auth-fault'
+  /** HTTP 503 sin SOAP. */
+  | 'http-503';
 
 export interface FakeCall {
-  operation: 'sendSummary' | 'getStatus';
+  operation: 'sendSummary' | 'getStatus' | 'sendBill';
   fileName?: string;
   ticket?: string;
   username?: string;
@@ -37,6 +44,8 @@ const envelope = (body: string) =>
 /** SUNAT simulada para sendSummary/getStatus: nunca sale a la red. */
 export class FakeSunat {
   outcome: FakeOutcome = 'accept';
+  /** Resultados para las próximas llamadas, en orden; luego vuelve a `outcome`. */
+  script: FakeOutcome[] = [];
   calls: FakeCall[] = [];
   private tickets = new Map<string, { fileName: string; identifier: string }>();
   private next = 1700000000001;
@@ -44,14 +53,40 @@ export class FakeSunat {
   readonly fetch = (async (_url: unknown, init?: { body?: unknown }) => {
     const body = String(init?.body ?? '');
     const username = body.match(/<wsse:Username>([^<]*)</)?.[1];
-    if (this.outcome === 'network') throw new Error('ECONNRESET');
+    const outcome = this.script.shift() ?? this.outcome;
+    const fault = (code: string, text: string) =>
+      new Response(envelope(`<soap-env:Fault><faultcode>soap-env:Client.${code}</faultcode><faultstring>${text}</faultstring></soap-env:Fault>`), { status: 500 });
+    if (outcome === 'http-503') {
+      if (body.includes('<ser:sendBill>')) this.calls.push({ operation: 'sendBill', username });
+      return new Response('<html>Service Unavailable</html>', { status: 503 });
+    }
+    if (outcome === 'network') {
+      if (body.includes('<ser:sendBill>')) this.calls.push({ operation: 'sendBill', username });
+      throw new Error('ECONNRESET');
+    }
+    if (body.includes('<ser:sendBill>')) {
+      const fileName = body.match(/<fileName>([^<]*)</)![1];
+      this.calls.push({ operation: 'sendBill', fileName, username });
+      if (outcome === 'busy') return fault('0130', 'El sistema no puede responder su solicitud. (No se pudo obtener el ticket de proceso)');
+      if (outcome === 'auth-fault') return fault('0102', 'Usuario o contraseña incorrectos');
+      const referenceId = fileName.replace(/^\d{11}-\d{2}-/, '').replace(/\.zip$/, '');
+      const [code, description] = outcome === 'reject'
+        ? ['2017', 'El numero de documento de identidad del receptor debe ser RUC']
+        : ['0', `El comprobante ${referenceId}, ha sido aceptado`];
+      const zip = new JSZip();
+      zip.file(`R-${fileName.replace(/\.zip$/, '.xml')}`, cdrXml(referenceId, code, description, outcome === 'observe' ? ['4000 - Observación de prueba'] : []));
+      const content = (await zip.generateAsync({ type: 'nodebuffer' })).toString('base64');
+      return new Response(envelope(`<br:sendBillResponse xmlns:br="http://service.sunat.gob.pe"><applicationResponse>${content}</applicationResponse></br:sendBillResponse>`), { status: 200 });
+    }
     if (body.includes('<ser:sendSummary>')) {
       const fileName = body.match(/<fileName>([^<]*)</)![1];
       const content = body.match(/<contentFile>([^<]*)</)![1];
       const zip = await JSZip.loadAsync(Buffer.from(content, 'base64'));
       const xml = await zip.file(fileName.replace(/\.zip$/, '.xml'))!.async('string');
       this.calls.push({ operation: 'sendSummary', fileName, username, xml });
-      if (this.outcome === 'send-fault') {
+      if (outcome === 'busy') return fault('0130', 'El sistema no puede responder su solicitud. (No se pudo obtener el ticket de proceso)');
+      if (outcome === 'auth-fault') return fault('0102', 'Usuario o contraseña incorrectos');
+      if (outcome === 'send-fault') {
         return new Response(envelope('<soap-env:Fault><faultcode>soap-env:Client.0151</faultcode><faultstring>El nombre del archivo ZIP es incorrecto</faultstring></soap-env:Fault>'), { status: 500 });
       }
       const ticket = String(this.next++);
@@ -65,13 +100,13 @@ export class FakeSunat {
       if (!known) {
         return new Response(envelope('<soap-env:Fault><faultcode>soap-env:Client.0127</faultcode><faultstring>El ticket no le pertenece al usuario</faultstring></soap-env:Fault>'), { status: 500 });
       }
-      if (this.outcome === 'pending') {
+      if (outcome === 'pending') {
         return new Response(envelope('<br:getStatusResponse xmlns:br="http://service.sunat.gob.pe"><status><statusCode>98</statusCode></status></br:getStatusResponse>'), { status: 200 });
       }
       const [code, statusCode, description, notes] =
-        this.outcome === 'reject'
+        outcome === 'reject'
           ? ['2282', '99', 'Existe documento ya informado anteriormente', []]
-          : this.outcome === 'observe'
+          : outcome === 'observe'
             ? ['0', '0', `El Resumen ${known.identifier}, ha sido aceptado`, ['4000 - Observación de prueba']]
             : ['0', '0', `El Resumen ${known.identifier}, ha sido aceptado`, []];
       const zip = new JSZip();

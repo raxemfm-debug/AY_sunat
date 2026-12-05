@@ -7,6 +7,7 @@ import {
 } from "../../core/tax-engine/types.js";
 import { CompanyRepository, ICompanyRepository } from "../../database/repositories/company.repository.js";
 import { CpeRepository, ICpeRepository } from "../../database/repositories/cpe.repository.js";
+import type { ICpeArtifactRepository } from "../../database/repositories/cpe-artifact.repository.js";
 import { AuditLogger } from "../audit/audit-logger.js";
 import { CompanyService } from "../company/company.service.js";
 import { createCpeZip } from "../packaging/zip-packager.js";
@@ -19,6 +20,7 @@ import { signUblXml } from "../signing/xml-signer.js";
 import { SunatSoapClient } from "../sunat-soap/sunat-soap-client.js";
 import { SendBillResult, SendBillStatus } from "../sunat-soap/types.js";
 import { generateUblXml } from "../ubl/ubl-builder.js";
+import { classifySunatCode } from "../sunat-queue/retry-policy.js";
 import { validateUblXmlAgainstXsd } from "../ubl/xsd-validator.js";
 import {
   CpeLifecycleStatus,
@@ -98,6 +100,8 @@ export interface CpeEmissionOrchestratorConfig {
   printService?: CpePrintService;
   defaultCertData?: CertificateData;
   defaultEnvironment?: "beta" | "production";
+  /** Guarda el XML firmado y la CDR para reenviar desde la cola sin volver a firmar. */
+  artifactRepo?: ICpeArtifactRepository;
 }
 
 /** Fecha (YYYY-MM-DD) y hora (HH:mm:ss) en America/Lima. */
@@ -127,6 +131,7 @@ export class CpeEmissionOrchestrator {
   private printService: CpePrintService;
   private defaultCertData?: CertificateData;
   private defaultEnvironment: "beta" | "production";
+  private artifactRepo?: ICpeArtifactRepository;
 
   constructor(config: CpeEmissionOrchestratorConfig = {}) {
     this.companyRepo = config.companyRepo || new CompanyRepository();
@@ -136,6 +141,7 @@ export class CpeEmissionOrchestrator {
     this.printService = config.printService || new CpePrintService();
     this.defaultCertData = config.defaultCertData;
     this.defaultEnvironment = config.defaultEnvironment || "beta";
+    this.artifactRepo = config.artifactRepo;
   }
 
   /**
@@ -287,6 +293,7 @@ export class CpeEmissionOrchestrator {
     );
     const zipBuffer = zipResult.zipBuffer;
     const zipFileName = zipResult.zipFileName;
+    await this.artifactRepo?.save({ cpeId, companyId: companyData.id, zipFileName, xmlSigned: signedXml });
 
     // 9. Envío a SUNAT y procesamiento de CDR (si sendToSunat no fue desactivado)
     let currentStatus: CpeLifecycleStatus = "FIRMADO";
@@ -327,6 +334,11 @@ export class CpeEmissionOrchestrator {
         faultMessage: sendResult.fault?.faultString,
       };
 
+      if (sendResult.cdr?.xmlContent) {
+        await this.artifactRepo?.attachCdr(cpeId, sendResult.cdr.xmlContent);
+      }
+      const faultClass = sendResult.status === "SOAP_FAULT" ? classifySunatCode(sendResult.fault?.sunatErrorCode) : undefined;
+
       if (sendResult.status === "ACCEPTED") {
         currentStatus = "ACEPTADO";
         await this.cpeRepo.attachCdr(cpeId, {
@@ -346,17 +358,28 @@ export class CpeEmissionOrchestrator {
         await this.cpeRepo.updateStatus(cpeId, {
           status: "ACEPTADO_CON_OBSERVACIONES",
         });
-      } else if (sendResult.status === "REJECTED" || sendResult.status === "SOAP_FAULT") {
+      } else if (sendResult.status === "REJECTED" || faultClass === "REJECTED") {
         currentStatus = "RECHAZADO";
         await this.cpeRepo.updateStatus(cpeId, {
           status: "RECHAZADO",
           sunatResponseCode: sendResult.cdr?.responseCode || sendResult.fault?.faultCode,
           sunatDescription: sendResult.cdr?.description || sendResult.fault?.faultString,
         });
+      } else if (faultClass === "NEEDS_ATTENTION") {
+        // SUNAT no procesó el archivo por algo a corregir (credenciales, nombre, duplicado...):
+        // el comprobante sigue firmado y se puede reenviar después.
+        currentStatus = "FIRMADO";
+        await this.cpeRepo.updateStatus(cpeId, {
+          status: "FIRMADO_XML",
+          sunatResponseCode: sendResult.fault?.sunatErrorCode,
+          sunatDescription: sendResult.message,
+        });
       } else {
+        // Red o servicio de SUNAT caído: se reintenta desde la cola.
         currentStatus = "ERROR_COMUNICACION";
         await this.cpeRepo.updateStatus(cpeId, {
           status: "ENVIADO_SUNAT",
+          sunatResponseCode: sendResult.fault?.sunatErrorCode,
           sunatDescription: sendResult.message,
         });
       }

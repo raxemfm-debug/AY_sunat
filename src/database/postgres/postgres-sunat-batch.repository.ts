@@ -145,6 +145,15 @@ export class PostgresSunatBatchRepository implements ISunatBatchRepository {
     }));
   }
 
+  async listInProcess(limit: number): Promise<SunatBatchEntity[]> {
+    const { rows } = await this.pool.query<BatchRow>(
+      `SELECT ${COLUMNS} FROM private.sunat_batches b
+        WHERE b.status = 'EN_PROCESO' ORDER BY COALESCE(b.sent_at, b.created_at) LIMIT $1`,
+      [limit],
+    );
+    return rows.map(toEntity);
+  }
+
   async list(companyId: string, filter: SunatBatchFilter = {}): Promise<SunatBatchEntity[]> {
     if (!isUuid(companyId)) return [];
     const result = await this.pool.query<BatchRow>(

@@ -67,15 +67,14 @@ async function signingCertificateOrFail(services: ApiServices, company: CompanyE
 }
 
 async function sendContext(services: ApiServices, company: CompanyEntity): Promise<SunatSendContext> {
-  const settings = services.emissionSettings;
-  if (!settings.sunatSendEnabled) {
-    throw new ApiError(409, "SUNAT_SEND_DISABLED", "El envío a SUNAT está desactivado en este servidor (SUNAT_SEND_ENABLED).");
-  }
-  const sol = await services.credentials.getSolCredentials(company.id);
-  if (settings.sunatEnvironment === "production" && !sol) {
-    throw new ApiError(422, "SOL_CREDENTIALS_MISSING", "La empresa no tiene credenciales SOL configuradas para producción.");
-  }
-  return { environment: settings.sunatEnvironment, sol, fetchFn: settings.sunatFetch };
+  return services.sunatContext(company);
+}
+
+/** Tras un envío con ticket, la consulta del resultado queda programada en la cola. */
+async function schedulePoll(services: ApiServices, result: BatchWithLines, userId?: string) {
+  if (result.batch.status !== "EN_PROCESO") return null;
+  const scheduled = await services.sunatQueue.enqueuePoll(result.batch.companyId, result.batch.id, { createdBy: userId });
+  return scheduled?.job ?? null;
 }
 
 async function loadBatch(services: ApiServices, company: CompanyEntity, batchId: string): Promise<BatchWithLines> {
@@ -99,14 +98,22 @@ export function registerSunatBatchRoutes(router: Router, services: ApiServices):
       cpeIds = body.cpeIds as string[];
     }
     const send = optionalBoolean(body, "send") ?? false;
+    const queued = optionalBoolean(body, "async") ?? false;
+    if (queued && !send) throw new ApiError(400, "INVALID_INPUT", "async solo se usa junto con send: true.");
     const ctx = send ? await sendContext(services, company) : null;
     const certificate = await signingCertificateOrFail(services, company);
     let result = await services.sunatBatches.createDailySummary(company, { referenceDate, cpeIds }, certificate, user?.id);
+    let job = null;
     if (ctx) {
       assertPermissions(role, permissionFor(result));
-      result = await services.sunatBatches.send(company, result.batch.id, ctx);
+      if (queued) {
+        job = (await services.sunatQueue.enqueueBatchSend(company, result.batch.id, user?.id)).job;
+      } else {
+        result = await services.sunatBatches.send(company, result.batch.id, ctx);
+        job = await schedulePoll(services, result, user?.id);
+      }
     }
-    sendJson(response, 201, present(result));
+    sendJson(response, 201, { ...present(result), job });
   });
 
   /** Da de baja comprobantes aceptados: facturas por comunicación de baja, boletas por resumen con estado 3. */
@@ -147,13 +154,23 @@ export function registerSunatBatchRoutes(router: Router, services: ApiServices):
     sendJson(response, 200, present(await loadBatch(services, company, params.batchId), include));
   });
 
-  /** Envía (o reenvía tras un error) el lote a SUNAT y guarda el ticket. */
-  router.on("POST", "/api/companies/:companyId/sunat/batches/:batchId/send", async ({ response, params, user }) => {
+  /**
+   * Envía (o reenvía tras un error) el lote a SUNAT y guarda el ticket; la consulta del ticket
+   * queda programada. Con ?async=true solo lo encola y responde 202.
+   */
+  router.on("POST", "/api/companies/:companyId/sunat/batches/:batchId/send", async ({ response, params, query, user }) => {
     const { company, role } = await requireCompanyAccess(services, user, params.companyId, "cpe:read");
     const found = await loadBatch(services, company, params.batchId);
     assertPermissions(role, permissionFor(found));
     const ctx = await sendContext(services, company);
-    sendJson(response, 200, present(await services.sunatBatches.send(company, found.batch.id, ctx)));
+    if (query.get("async") === "true") {
+      const { job, created } = await services.sunatQueue.enqueueBatchSend(company, found.batch.id, user?.id);
+      sendJson(response, 202, { ...present(found), job, created });
+      return;
+    }
+    const result = await services.sunatBatches.send(company, found.batch.id, ctx);
+    const job = await schedulePoll(services, result, user?.id);
+    sendJson(response, 200, { ...present(result), job });
   });
 
   /** Consulta el ticket en SUNAT y aplica el resultado a los comprobantes. */

@@ -12,6 +12,7 @@ import { registerCredentialRoutes } from "./routes/credentials.routes.js";
 import { registerMemberRoutes } from "./routes/members.routes.js";
 import { registerPurchaseRoutes } from "./routes/purchases.routes.js";
 import { registerSunatBatchRoutes } from "./routes/sunat-batch.routes.js";
+import { registerSunatQueueRoutes } from "./routes/sunat-queue.routes.js";
 
 export function bearerToken(request: IncomingMessage): string | undefined {
   const value = request.headers.authorization ?? "";
@@ -44,6 +45,7 @@ export function createApiServer(input: ApiServerOptions): Server {
   registerCredentialRoutes(router, services);
   registerCpeRoutes(router, services);
   registerSunatBatchRoutes(router, services);
+  registerSunatQueueRoutes(router, services);
   registerPurchaseRoutes(router, services);
   registerAccountingRoutes(router, services);
   if (input.application) registerAnnualCloseRoutes(router, input.application, services);

@@ -182,3 +182,54 @@ Estados del lote: `GENERADO`, `EN_PROCESO`, `ACEPTADO`, `RECHAZADO`, `ERROR_ENVI
 Errores: `NOTHING_TO_SUMMARIZE` (422), `CPE_NOT_ELIGIBLE` (422, con `details.problems`), `BATCH_CONFLICT` (409: el comprobante ya está en un lote vigente), `DEADLINE_EXCEEDED` (422), `INVALID_STATE` (409), `SUNAT_SEND_DISABLED` (409), `SOL_CREDENTIALS_MISSING` (422).
 
 > **Pendiente de validar con SUNAT:** el plazo (7 días desde la emisión, configurable con `batchMaxDaysAfterIssue`), los campos exactos de los XML `SummaryDocuments-1` / `VoidedDocuments-1` y los códigos de respuesta se basan en la guía técnica de SUNAT, pero aún no se contrastaron con los XSD oficiales ni con el servicio beta. Las notas de crédito emitidas antes de esta versión no guardaban la boleta que modifican y deben emitirse de nuevo para informarlas.
+
+## Cola de envío a SUNAT
+
+Los envíos a SUNAT pueden ir por una **cola**: la API responde enseguida y un trabajador envía, reintenta cuando SUNAT o la red fallan y consulta los tickets de los lotes hasta tener respuesta.
+
+### Cómo correrla
+
+- `SUNAT_QUEUE_WORKER=true` (valor por defecto fuera de producción): la cola corre dentro de la API (`npm run api:dev`).
+- `SUNAT_QUEUE_WORKER=false` (valor por defecto en producción) y `npm run worker` en otra terminal (o `npm run worker:start` tras `npm run build`). Se pueden correr varios trabajadores contra la misma base: cada trabajo lo toma uno solo.
+- Sin `DATABASE_URL` la cola vive en memoria y siempre corre dentro de la API.
+
+`npm run doctor` avisa si hay trabajos atrasados (no hay trabajador en marcha) o fallidos.
+
+### Encolar
+
+| Método | Ruta | Permiso | Qué hace |
+|---|---|---|---|
+| POST | `/api/companies/:id/cpe` con `options.queue: true` | `cpe:emit` + `cpe:send_sunat` | Emite, firma y encola el envío. Responde 201 con `job`. |
+| POST | `/api/companies/:id/cpe/:cpeId/send` | `cpe:send_sunat` | Encola el envío (o reenvío) de un comprobante `FIRMADO_XML` o `ENVIADO_SUNAT`. 202. |
+| POST | `/api/companies/:id/sunat/daily-summaries` con `send: true, async: true` | como el resumen | Genera el resumen y encola su envío. |
+| POST | `/api/companies/:id/sunat/batches/:batchId/send?async=true` | como el envío del lote | Encola el envío del lote. 202. |
+
+Además:
+- Si el envío al emitir falla por la red o porque SUNAT no responde (`status: "ERROR_COMUNICACION"`), el reintento se encola solo y la respuesta trae `job`.
+- Tras cualquier envío de lote con ticket (directo o por la cola), la consulta del ticket queda programada (`job` de tipo `POLL_BATCH`). El trabajador también programa la consulta de lotes `EN_PROCESO` que no tengan ninguna.
+- Encolar dos veces lo mismo devuelve el trabajo que ya estaba pendiente (`created: false`): no se duplican envíos.
+- Se reenvía exactamente el XML firmado al emitir (mismo hash que el impreso). Los comprobantes emitidos antes de esta versión no tienen el XML guardado y responden `CPE_XML_MISSING`.
+
+### Consultar y reintentar
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| GET | `/api/companies/:id/sunat/jobs?status=&kind=&targetId=` | `cpe:read` |
+| GET | `/api/companies/:id/sunat/jobs/:jobId` | `cpe:read` |
+| POST | `/api/companies/:id/sunat/jobs/:jobId/retry` | `cpe:send_sunat` (+ `cpe:void` si el lote da de baja) |
+
+Tipos: `SEND_CPE`, `SEND_BATCH`, `POLL_BATCH`. Estados: `PENDING`, `RUNNING`, `DONE`, `FAILED`. Cada trabajo muestra `attempts`, `runAt` (próximo intento), `lastErrorCode`, `lastError` y `result`.
+
+### Reintentos
+
+| Respuesta | Qué hace la cola |
+|---|---|
+| Red caída, HTTP 408/429/5xx, o SUNAT "no puede responder" (0100, 0109, 0125, 0130-0138, 0200, 0201, 0250, 0251, 0253, 0307) | Reintenta: 30 s, 1, 2, 4, 8, 16 y 30 min (±20 %), hasta `SUNAT_QUEUE_MAX_ATTEMPTS`. |
+| CDR (aceptado, con observaciones o rechazado) o rechazo 2000-3999 | Termina (`DONE`) y aplica el estado al comprobante. |
+| Otros códigos 0100-1999 (Clave SOL incorrecta, nombre de archivo, comprobante ya registrado...) | `FAILED` sin reintentar. El comprobante sigue `FIRMADO_XML`: corrige la causa y usa `retry`. |
+| Envío apagado o falta la Clave SOL en producción | `FAILED` sin llamar a SUNAT. |
+| Ticket "en proceso" (98) | Vuelve a consultar: 15 s, 22 s, 34 s... hasta 10 min entre consultas, máximo 40 consultas (`TICKET_TIMEOUT`). |
+
+Si un trabajador se cae a mitad de un envío, su reserva vence a los 5 minutos y otro retoma el trabajo. Los trabajos `DONE` se borran a los 30 días.
+
+> Qué códigos se reintentan es criterio nuestro a partir del catálogo de errores de SUNAT: ajústalo con lo que veas en homologación. Si SUNAT recibió un comprobante pero la respuesta se perdió, el reenvío puede devolver un código de "ya registrado" (p. ej. 1033); la cola lo marca `FAILED` para revisarlo, y la consulta de CDR por número (getStatusCdr) queda para el punto de homologación.
