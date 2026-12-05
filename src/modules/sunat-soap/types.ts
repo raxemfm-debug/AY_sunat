@@ -94,3 +94,32 @@ export interface SendBillResult {
   /** XML SOAP crudo devuelto por el servidor */
   rawSoapResponse?: string;
 }
+
+export type SendSummaryStatus = 'TICKET' | 'SOAP_FAULT' | 'NETWORK_ERROR';
+
+export interface SendSummaryResult {
+  status: SendSummaryStatus;
+  message: string;
+  httpStatusCode: number;
+  /** Ticket para consultar el resultado con getStatus */
+  ticket?: string;
+  fault?: SoapFaultDetail;
+}
+
+export type GetStatusStatus =
+  | 'ACCEPTED'
+  | 'ACCEPTED_WITH_OBSERVATIONS'
+  | 'REJECTED'
+  | 'IN_PROCESS'
+  | 'SOAP_FAULT'
+  | 'NETWORK_ERROR';
+
+export interface GetStatusResult {
+  status: GetStatusStatus;
+  message: string;
+  httpStatusCode: number;
+  /** statusCode de SUNAT: 0 procesado, 98 en proceso, 99 procesado con errores */
+  statusCode?: string;
+  cdr?: SunatCdr;
+  fault?: SoapFaultDetail;
+}

@@ -152,3 +152,33 @@ La empresa compradora siempre es la de la ruta; un `companyRuc` en el cuerpo se 
 | GET | `/api/companies/:companyId/trial-balance?period=YYYY-MM` | Balance de comprobación |
 | GET | `/api/companies/:companyId/general-ledger?period=YYYY-MM` | Libro Mayor |
 | POST | `/api/accounting/annual-close/preview` / `confirm` | Cierre anual (sin cambios) |
+
+## Resumen diario (RC) y comunicación de baja (RA)
+
+Las boletas y sus notas de crédito se informan a SUNAT en un **resumen diario** (RC). Las facturas y sus notas se anulan con una **comunicación de baja** (RA); las boletas se anulan con un resumen diario con estado `3`. Ambos se envían con `sendSummary`, SUNAT devuelve un **ticket** y el resultado (CDR) se consulta con `getStatus`.
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| POST | `/api/companies/:id/sunat/daily-summaries` | `cpe:send_sunat` |
+| POST | `/api/companies/:id/sunat/voidings` | `cpe:void` |
+| GET | `/api/companies/:id/sunat/batches?kind=RC\|RA&status=...` | `cpe:read` |
+| GET | `/api/companies/:id/sunat/batches/:batchId?include=xml,cdr` | `cpe:read` |
+| POST | `/api/companies/:id/sunat/batches/:batchId/send` | `cpe:send_sunat` (+ `cpe:void` si da de baja) |
+| POST | `/api/companies/:id/sunat/batches/:batchId/status` | igual que `send` |
+
+`cpe:void` lo tienen Titular, Administrador y Facturador.
+
+### Flujo
+
+1. `POST .../daily-summaries` con `{ "referenceDate": "2026-12-04" }` toma todas las boletas y notas de crédito de boleta **firmadas** de esa fecha que no estén en otro lote. Con `cpeIds` se eligen cuáles. Con `"send": true` también se envía.
+2. `POST .../voidings` con `{ "items": [{ "cpeId": "...", "reason": "Error en el RUC" }] }`. Solo comprobantes **aceptados**. Devuelve un lote por tipo (RA/RC) y fecha de emisión.
+3. `POST .../batches/:id/send` → `EN_PROCESO` con `ticket`. Si SUNAT no entrega ticket queda `ERROR_ENVIO` y se puede reenviar.
+4. `POST .../batches/:id/status` → `EN_PROCESO` (aún procesando), `ACEPTADO` o `RECHAZADO`.
+   - Aceptado: los comprobantes informados pasan a `ACEPTADO`; los dados de baja, a `DE_BAJA`.
+   - Rechazado: los comprobantes quedan libres para un nuevo lote.
+
+Estados del lote: `GENERADO`, `EN_PROCESO`, `ACEPTADO`, `RECHAZADO`, `ERROR_ENVIO`. El identificador sigue `RC-YYYYMMDD-N` / `RA-YYYYMMDD-N` (correlativo por empresa, tipo y fecha de generación) y el archivo `{RUC}-RC-YYYYMMDD-N.zip`.
+
+Errores: `NOTHING_TO_SUMMARIZE` (422), `CPE_NOT_ELIGIBLE` (422, con `details.problems`), `BATCH_CONFLICT` (409: el comprobante ya está en un lote vigente), `DEADLINE_EXCEEDED` (422), `INVALID_STATE` (409), `SUNAT_SEND_DISABLED` (409), `SOL_CREDENTIALS_MISSING` (422).
+
+> **Pendiente de validar con SUNAT:** el plazo (7 días desde la emisión, configurable con `batchMaxDaysAfterIssue`), los campos exactos de los XML `SummaryDocuments-1` / `VoidedDocuments-1` y los códigos de respuesta se basan en la guía técnica de SUNAT, pero aún no se contrastaron con los XSD oficiales ni con el servicio beta. Las notas de crédito emitidas antes de esta versión no guardaban la boleta que modifican y deben emitirse de nuevo para informarlas.

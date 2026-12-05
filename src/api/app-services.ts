@@ -9,6 +9,8 @@ import { PersistentAccountingService } from "../modules/accounting/persistent-ac
 import type { CertificateData } from "../modules/signing/types.js";
 import { CompanyCredentialsService } from "../modules/credentials/company-credentials.service.js";
 import { CredentialCipher, CredentialKeyRing } from "../modules/credentials/credential-cipher.js";
+import { SunatBatchService } from "../modules/sunat-batch/sunat-batch.service.js";
+import { generateSelfSignedCertificate } from "../modules/signing/certificate.service.js";
 
 export interface EmissionSettings {
   /** Envío real a SUNAT. Apagado por defecto: la API solo calcula, firma y guarda. */
@@ -21,6 +23,10 @@ export interface EmissionSettings {
   certificate?: CertificateData;
   /** En producción se exige certificado propio: no se firma con uno autogenerado. */
   requireCertificate: boolean;
+  /** fetch hacia SUNAT (inyectable en pruebas; por defecto el global). */
+  sunatFetch?: typeof fetch;
+  /** Días desde la emisión para informar o dar de baja en lote (referencial: 7). */
+  batchMaxDaysAfterIssue?: number;
 }
 
 export interface AuthSettings {
@@ -46,6 +52,10 @@ export interface ApiServices {
   authSettings: AuthSettings;
   /** Certificado y Clave SOL cifrados por empresa. */
   credentials: CompanyCredentialsService;
+  /** Resumen diario (RC) y comunicación de baja (RA). */
+  sunatBatches: SunatBatchService;
+  /** Certificado con el que firmar para una empresa: el suyo, el del servidor o (solo desarrollo) uno autogenerado. */
+  signingCertificate(companyId: string): Promise<CertificateData | null>;
 }
 
 export interface SecuritySettings {
@@ -72,6 +82,20 @@ export function createApiServices(
     sunatEnvironment: settings.sunatEnvironment ?? "beta",
     certificate: settings.certificate,
     requireCertificate: settings.requireCertificate ?? false,
+    sunatFetch: settings.sunatFetch,
+    batchMaxDaysAfterIssue: settings.batchMaxDaysAfterIssue,
+  };
+  const credentials = new CompanyCredentialsService(persistence.credentials, {
+    cipher: security.credentialKeyRing ? new CredentialCipher(security.credentialKeyRing) : null,
+    now: security.now,
+  });
+  let devCertificate: CertificateData | undefined;
+  const signingCertificate = async (companyId: string): Promise<CertificateData | null> => {
+    const own = (await credentials.getSigningCertificate(companyId)) ?? emissionSettings.certificate;
+    if (own) return own;
+    if (emissionSettings.requireCertificate) return null;
+    devCertificate ??= generateSelfSignedCertificate("AYSUNAT DESARROLLO").certData;
+    return devCertificate;
   };
   return {
     companies: persistence.companies,
@@ -89,9 +113,11 @@ export function createApiServices(
     loginThrottle: new LoginThrottle(persistence.loginAttempts, authSettings.throttle),
     authSettings,
     emissionSettings,
-    credentials: new CompanyCredentialsService(persistence.credentials, {
-      cipher: security.credentialKeyRing ? new CredentialCipher(security.credentialKeyRing) : null,
+    credentials,
+    sunatBatches: new SunatBatchService(persistence.cpe, persistence.sunatBatches, {
+      maxDaysAfterIssue: emissionSettings.batchMaxDaysAfterIssue,
       now: security.now,
     }),
+    signingCertificate,
   };
 }

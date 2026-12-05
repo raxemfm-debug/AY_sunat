@@ -22,6 +22,8 @@ import {
   MemoryCompanyCredentialRepository,
 } from './repositories/company-credential.repository.js';
 import { PostgresCompanyCredentialRepository } from './postgres/postgres-company-credential.repository.js';
+import { ISunatBatchRepository, MemorySunatBatchRepository } from './repositories/sunat-batch.repository.js';
+import { PostgresSunatBatchRepository } from './postgres/postgres-sunat-batch.repository.js';
 
 export interface Persistence {
   kind: 'postgres' | 'memory';
@@ -36,6 +38,8 @@ export interface Persistence {
   loginAttempts: ILoginAttemptRepository;
   /** Certificado y Clave SOL por empresa, siempre cifrados. */
   credentials: ICompanyCredentialRepository;
+  /** Resúmenes diarios (RC) y comunicaciones de baja (RA). */
+  sunatBatches: ISunatBatchRepository;
   close(): Promise<void>;
 }
 
@@ -74,6 +78,7 @@ export function createPersistence(options: PersistenceOptions = {}): Persistence
     sessions: new MemorySessionRepository(),
     loginAttempts: new MemoryLoginAttemptRepository(),
     credentials: new MemoryCompanyCredentialRepository(async (id) => (await companies.findById(id)) !== null),
+    sunatBatches: new MemorySunatBatchRepository(),
     close: async () => undefined,
   };
 }
@@ -90,6 +95,7 @@ function postgresPersistence(pool: Pool, close: () => Promise<void>): Persistenc
     sessions: new PostgresSessionRepository(pool),
     loginAttempts: new PostgresLoginAttemptRepository(pool),
     credentials: new PostgresCompanyCredentialRepository(pool),
+    sunatBatches: new PostgresSunatBatchRepository(pool),
     close,
   };
 }

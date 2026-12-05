@@ -11,6 +11,7 @@ import { registerCpeRoutes } from "./routes/cpe.routes.js";
 import { registerCredentialRoutes } from "./routes/credentials.routes.js";
 import { registerMemberRoutes } from "./routes/members.routes.js";
 import { registerPurchaseRoutes } from "./routes/purchases.routes.js";
+import { registerSunatBatchRoutes } from "./routes/sunat-batch.routes.js";
 
 export function bearerToken(request: IncomingMessage): string | undefined {
   const value = request.headers.authorization ?? "";
@@ -42,6 +43,7 @@ export function createApiServer(input: ApiServerOptions): Server {
   registerMemberRoutes(router, services);
   registerCredentialRoutes(router, services);
   registerCpeRoutes(router, services);
+  registerSunatBatchRoutes(router, services);
   registerPurchaseRoutes(router, services);
   registerAccountingRoutes(router, services);
   if (input.application) registerAnnualCloseRoutes(router, input.application, services);
@@ -88,7 +90,9 @@ export function createApiServer(input: ApiServerOptions): Server {
     } catch (error) {
       const apiError = toApiError(error);
       if (apiError) {
-        sendJson(response, apiError.statusCode, { error: { code: apiError.code, message: apiError.message } });
+        const body: Record<string, unknown> = { code: apiError.code, message: apiError.message };
+        if (apiError.details !== undefined) body.details = apiError.details;
+        sendJson(response, apiError.statusCode, { error: body });
         return;
       }
       logError(error, { method: request.method, path });
