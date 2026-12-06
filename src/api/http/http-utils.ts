@@ -7,6 +7,8 @@ import { MembershipRuleError } from "../../modules/auth/permissions.js";
 import { CredentialError, type CredentialErrorCode } from "../../modules/credentials/company-credentials.service.js";
 import { AccessDeniedError, DuplicateUserError, UserNotFoundError } from "../../modules/auth/types.js";
 import { SunatBatchError, type BatchErrorCode } from "../../modules/sunat-batch/sunat-batch.service.js";
+import { SunatQueueError, type QueueErrorCode } from "../../modules/sunat-queue/sunat-queue.service.js";
+import { SunatContextError, type SunatContextErrorCode } from "../../modules/sunat-queue/types.js";
 
 const BATCH_STATUS: Record<BatchErrorCode, number> = {
   NOTHING_TO_SUMMARIZE: 422,
@@ -213,6 +215,23 @@ function isDatabaseError(error: unknown): error is Error & { code: string } {
  * Traduce errores del dominio a respuestas HTTP. Devuelve undefined para errores internos
  * (fallos de programación o de base de datos), que nunca exponen su mensaje al cliente.
  */
+const QUEUE_STATUS: Record<QueueErrorCode, number> = {
+  CPE_NOT_FOUND: 404,
+  BATCH_NOT_FOUND: 404,
+  JOB_NOT_FOUND: 404,
+  CPE_NOT_SENDABLE: 409,
+  BATCH_NOT_SENDABLE: 409,
+  JOB_NOT_RETRYABLE: 409,
+  JOB_CONFLICT: 409,
+  CPE_XML_MISSING: 422,
+};
+
+const CONTEXT_STATUS: Record<SunatContextErrorCode, number> = {
+  SUNAT_SEND_DISABLED: 409,
+  SOL_CREDENTIALS_MISSING: 422,
+  COMPANY_NOT_FOUND: 404,
+};
+
 export function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof ApiError) return error;
   if (error instanceof AnnualCloseApplicationError) return new ApiError(error.statusCode, error.code, error.message);
@@ -224,6 +243,8 @@ export function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof DuplicateUserError) return new ApiError(409, "EMAIL_TAKEN", "Ya existe una cuenta con ese correo.");
   if (error instanceof CredentialError) return new ApiError(CREDENTIAL_STATUS[error.code], error.code, error.message);
   if (error instanceof SunatBatchError) return new ApiError(BATCH_STATUS[error.code], error.code, error.message, error.details);
+  if (error instanceof SunatQueueError) return new ApiError(QUEUE_STATUS[error.code], error.code, error.message);
+  if (error instanceof SunatContextError) return new ApiError(CONTEXT_STATUS[error.code], error.code, error.message);
   if (error instanceof UserNotFoundError) return new ApiError(404, "USER_NOT_FOUND", "Usuario no encontrado.");
   if (isDatabaseError(error)) {
     if (error.code === "23505") return new ApiError(409, "CONFLICT", "El registro ya existe.");

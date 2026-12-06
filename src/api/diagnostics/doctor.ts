@@ -2,13 +2,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import pg from "pg";
-import { MAX_SESSION_TTL_HOURS, parseFlag, parsePort, parseSessionTtlHours } from "../config.js";
+import { MAX_SESSION_TTL_HOURS, parseFlag, parsePort, parseQueueIntervalSeconds, parseQueueMaxAttempts, parseSessionTtlHours } from "../config.js";
 import { parseCredentialKeyRing } from "../../modules/credentials/key-config.js";
 
 export type CheckStatus = "ok" | "warn" | "error" | "info";
 
 export interface CheckResult {
-  section: "Archivo .env" | "Configuración" | "Base de datos" | "Migraciones" | "Usuarios y sesiones" | "Credenciales";
+  section: "Archivo .env" | "Configuración" | "Base de datos" | "Migraciones" | "Usuarios y sesiones" | "Credenciales" | "Cola SUNAT";
   status: CheckStatus;
   title: string;
   detail?: string;
@@ -69,6 +69,7 @@ export async function runDoctor(input: DoctorInput): Promise<CheckResult[]> {
     const tablesOk = await checkMigrations(db.client, input.migrationsDir, db.local, results);
     if (tablesOk) await checkUsers(db.client, env, results);
     if (tablesOk) await checkStoredCredentials(db.client, env, results);
+    if (tablesOk) await checkQueue(db.client, env, results);
     else results.push({ section: "Usuarios y sesiones", status: "info", title: "No se revisaron: faltan tablas." });
   } finally {
     await db.client.end().catch(() => undefined);
@@ -154,6 +155,7 @@ function checkConfiguration(env: NodeJS.ProcessEnv, results: CheckResult[]): voi
   }
 
   checkCredentialKey(env, production, results);
+  checkQueueConfiguration(env, results);
 
   if (env.API_BEARER_TOKEN) {
     results.push({ section: "Usuarios y sesiones", status: "warn", title: "API_BEARER_TOKEN ya no se usa.", detail: "La API exige inicio de sesión por usuario.", fix: ["Borra la línea API_BEARER_TOKEN del .env."] });
@@ -398,6 +400,62 @@ function checkCredentialKey(env: NodeJS.ProcessEnv, production: boolean, results
     title: `Clave maestra de credenciales configurada (ID ${config.ring.activeKeyId}).`,
     detail: previous.length ? `Claves anteriores solo para descifrar: ${previous.join(", ")}.` : undefined,
   });
+}
+
+function checkQueueConfiguration(env: NodeJS.ProcessEnv, results: CheckResult[]): void {
+  const section = "Cola SUNAT" as const;
+  const inProcess = parseFlag("SUNAT_QUEUE_WORKER", env.SUNAT_QUEUE_WORKER);
+  if (!inProcess.ok) {
+    results.push({ section, status: "error", title: inProcess.message, detail: "La API no arranca con este valor.", fix: ["Usa `SUNAT_QUEUE_WORKER=true` para correr la cola dentro de la API, o `false` si usas `npm run worker`."] });
+  }
+  for (const parsed of [parseQueueIntervalSeconds(env.SUNAT_QUEUE_INTERVAL_SECONDS), parseQueueMaxAttempts(env.SUNAT_QUEUE_MAX_ATTEMPTS)]) {
+    if (!parsed.ok) results.push({ section, status: "error", title: parsed.message, detail: "La API y el trabajador no arrancan con este valor.", fix: ["Escribe solo el número, sin letras ni espacios."] });
+  }
+  if (inProcess.ok) {
+    const value = env.SUNAT_QUEUE_WORKER?.trim() ? inProcess.value : env.NODE_ENV !== "production";
+    results.push({
+      section, status: "ok",
+      title: value
+        ? "La cola SUNAT corre dentro de la API (SUNAT_QUEUE_WORKER=true)."
+        : "La cola SUNAT se ejecuta aparte con `npm run worker`.",
+    });
+  }
+}
+
+async function checkQueue(client: pg.Client, env: NodeJS.ProcessEnv, results: CheckResult[]): Promise<void> {
+  const section = "Cola SUNAT" as const;
+  const exists = await client.query<{ present: boolean }>(`SELECT to_regclass('private.sunat_jobs') IS NOT NULL AS present`);
+  if (!exists.rows[0]?.present) return;
+  const { rows } = await client.query<{ failed: string; overdue: string; stuck: string }>(
+    `SELECT count(*) FILTER (WHERE status = 'FAILED')::text AS failed,
+            count(*) FILTER (WHERE status = 'PENDING' AND run_at < now() - interval '10 minutes')::text AS overdue,
+            count(*) FILTER (WHERE status = 'RUNNING' AND locked_until < now())::text AS stuck
+       FROM private.sunat_jobs`,
+  );
+  const failed = Number(rows[0]?.failed ?? 0);
+  const overdue = Number(rows[0]?.overdue ?? 0);
+  const stuck = Number(rows[0]?.stuck ?? 0);
+  if (overdue + stuck > 0) {
+    results.push({
+      section, status: "warn",
+      title: `${overdue + stuck} trabajo(s) de la cola llevan más de 10 minutos esperando.`,
+      detail: "Parece que no hay ningún trabajador de la cola en marcha.",
+      fix: ["Ejecuta `npm run worker` en otra terminal, o pon `SUNAT_QUEUE_WORKER=true` y reinicia la API."],
+    });
+  }
+  if (failed > 0) {
+    results.push({
+      section, status: "warn",
+      title: `${failed} trabajo(s) de la cola fallaron y esperan revisión.`,
+      fix: ["Revísalos con `GET /api/companies/:id/sunat/jobs?status=FAILED` y, tras corregir la causa, usa `POST .../sunat/jobs/:jobId/retry`."],
+    });
+  }
+  if (overdue + stuck === 0 && failed === 0) {
+    results.push({ section, status: "ok", title: "La cola SUNAT no tiene trabajos atrasados ni fallidos." });
+  }
+  if (env.SUNAT_SEND_ENABLED !== "true") {
+    results.push({ section, status: "info", title: "SUNAT_SEND_ENABLED no está activado: la cola no enviará nada a SUNAT." });
+  }
 }
 
 async function checkStoredCredentials(client: pg.Client, env: NodeJS.ProcessEnv, results: CheckResult[]): Promise<void> {

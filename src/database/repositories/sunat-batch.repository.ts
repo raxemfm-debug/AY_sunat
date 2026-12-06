@@ -86,6 +86,8 @@ export interface ISunatBatchRepository {
   findById(id: string): Promise<SunatBatchEntity | null>;
   getLines(id: string): Promise<SunatBatchLineEntity[]>;
   list(companyId: string, filter?: SunatBatchFilter): Promise<SunatBatchEntity[]>;
+  /** Lotes EN_PROCESO de todas las empresas (los más antiguos primero), para consultar su ticket. */
+  listInProcess(limit: number): Promise<SunatBatchEntity[]>;
   /** Actualiza solo si el lote sigue en `expected` (evita dos envíos o consultas simultáneas). null si cambió. */
   update(id: string, expected: SunatBatchStatus[], patch: SunatBatchUpdate): Promise<SunatBatchEntity | null>;
 }
@@ -150,6 +152,14 @@ export class MemorySunatBatchRepository implements ISunatBatchRepository {
 
   async getLines(id: string): Promise<SunatBatchLineEntity[]> {
     return (this.lines.get(id) ?? []).map((line) => ({ ...line }));
+  }
+
+  async listInProcess(limit: number): Promise<SunatBatchEntity[]> {
+    return [...this.batches.values()]
+      .filter((b) => b.status === 'EN_PROCESO')
+      .sort((a, b) => (a.sentAt ?? a.createdAt).localeCompare(b.sentAt ?? b.createdAt))
+      .slice(0, limit)
+      .map((b) => ({ ...b }));
   }
 
   async list(companyId: string, filter: SunatBatchFilter = {}): Promise<SunatBatchEntity[]> {
