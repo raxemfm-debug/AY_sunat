@@ -1,3 +1,4 @@
+import { ReportsService } from "../modules/reports/reports.service.js";
 import { AccessControlService } from "../modules/auth/access-control.service.js";
 import { DEFAULT_SESSION_TTL_MS, LoginThrottle, LoginThrottleOptions, SessionService } from "../modules/auth/session.service.js";
 import type { Persistence } from "../database/persistence.js";
@@ -72,6 +73,8 @@ export interface ApiServices {
   createSunatWorker(options?: SunatQueueWorkerOptions): SunatQueueWorker;
   /** Certificado con el que firmar para una empresa: el suyo, el del servidor o (solo desarrollo) uno autogenerado. */
   signingCertificate(companyId: string): Promise<CertificateData | null>;
+  /** Registros, preliquidación, resumen del período y descargas de archivos. */
+  reports: ReportsService;
 }
 
 export interface SecuritySettings {
@@ -130,6 +133,16 @@ export function createApiServices(
     }
     return { environment: emissionSettings.sunatEnvironment, sol, fetchFn: emissionSettings.sunatFetch };
   };
+  const purchases = new PersistentPurchaseService(persistence.purchases);
+  const accounting = new PersistentAccountingService(persistence.ledger);
+  const reports = new ReportsService({
+    cpe: persistence.cpe,
+    artifacts: persistence.cpeArtifacts,
+    batches: persistence.sunatBatches,
+    jobs: persistence.sunatJobs,
+    purchases,
+    accounting,
+  });
   return {
     companies: persistence.companies,
     cpe: persistence.cpe,
@@ -140,8 +153,9 @@ export function createApiServices(
       defaultEnvironment: emissionSettings.sunatEnvironment,
       artifactRepo: persistence.cpeArtifacts,
     }),
-    purchases: new PersistentPurchaseService(persistence.purchases),
-    accounting: new PersistentAccountingService(persistence.ledger),
+    purchases,
+    accounting,
+    reports,
     access,
     sessions: new SessionService(persistence.sessions, access, { ttlMs: authSettings.sessionTtlMs, now: authSettings.now }),
     loginThrottle: new LoginThrottle(persistence.loginAttempts, authSettings.throttle),

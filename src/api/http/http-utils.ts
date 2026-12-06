@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { ReportError, type ReportErrorCode } from "../../modules/reports/reports.service.js";
 import { AnnualCloseApplicationError } from "../accounting/annual-close.application.js";
 import { DuplicatePurchaseError } from "../../database/repositories/purchase.repository.js";
 import { ConcurrentPeriodChangeError } from "../../database/repositories/accounting-ledger.repository.js";
@@ -65,6 +66,29 @@ export function sendJson(response: ServerResponse, status: number, payload: unkn
     "x-content-type-options": "nosniff",
   });
   response.end(JSON.stringify(payload));
+}
+
+/**
+ * Envía un archivo para descargar (attachment) o ver en el navegador (inline).
+ * El nombre va saneado y también en filename* (RFC 5987) para caracteres no ASCII.
+ */
+export function sendFile(
+  response: ServerResponse,
+  file: { body: Buffer | string; contentType: string; fileName: string },
+  options: { inline?: boolean } = {},
+): void {
+  const body = typeof file.body === "string" ? Buffer.from(file.body, "utf8") : file.body;
+  const safe = file.fileName.replace(/[^\w.\-]+/g, "_");
+  response.writeHead(200, {
+    "content-type": file.contentType,
+    "content-length": String(body.length),
+    "content-disposition": `${options.inline ? "inline" : "attachment"}; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    // Un XML o PDF abierto en el navegador no puede ejecutar scripts del sitio.
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  });
+  response.end(body);
 }
 
 export async function readJson(request: IncomingMessage, maxBytes = DEFAULT_MAX_BODY_BYTES): Promise<JsonObject> {
@@ -226,6 +250,16 @@ const QUEUE_STATUS: Record<QueueErrorCode, number> = {
   CPE_XML_MISSING: 422,
 };
 
+const REPORT_STATUS: Record<ReportErrorCode, number> = {
+  CPE_NOT_FOUND: 404,
+  BATCH_NOT_FOUND: 404,
+  CPE_XML_MISSING: 422,
+  CDR_NOT_AVAILABLE: 404,
+  CPE_NOT_SIGNED: 409,
+  ARCHIVE_TOO_LARGE: 422,
+  PDT621_NOT_APPLICABLE: 422,
+};
+
 const CONTEXT_STATUS: Record<SunatContextErrorCode, number> = {
   SUNAT_SEND_DISABLED: 409,
   SOL_CREDENTIALS_MISSING: 422,
@@ -244,6 +278,7 @@ export function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof CredentialError) return new ApiError(CREDENTIAL_STATUS[error.code], error.code, error.message);
   if (error instanceof SunatBatchError) return new ApiError(BATCH_STATUS[error.code], error.code, error.message, error.details);
   if (error instanceof SunatQueueError) return new ApiError(QUEUE_STATUS[error.code], error.code, error.message);
+  if (error instanceof ReportError) return new ApiError(REPORT_STATUS[error.code], error.code, error.message);
   if (error instanceof SunatContextError) return new ApiError(CONTEXT_STATUS[error.code], error.code, error.message);
   if (error instanceof UserNotFoundError) return new ApiError(404, "USER_NOT_FOUND", "Usuario no encontrado.");
   if (isDatabaseError(error)) {

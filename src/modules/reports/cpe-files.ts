@@ -1,0 +1,84 @@
+import type { CompanyEntity, CpeDocumentEntity, CpeItemEntity } from "../../database/repositories/types.js";
+import type { PrintableCpe } from "../printing/types.js";
+import type { Pdt621SaleDocument } from "../pdt621/types.js";
+import { modifiedRefFromPayload } from "./sales-register.js";
+
+/** Nombre base oficial: {RUC}-{TIPO}-{SERIE}-{CORRELATIVO}, igual que el ZIP enviado a SUNAT. */
+export function cpeBaseName(ruc: string, doc: Pick<CpeDocumentEntity, "cpeType" | "series" | "correlative">): string {
+  return `${ruc}-${doc.cpeType}-${doc.series}-${doc.correlative}`;
+}
+
+/**
+ * Vuelve a armar la representación impresa con los datos guardados del comprobante.
+ * El hash es el del XML firmado, así que el QR y el hash coinciden con los del PDF original.
+ */
+export function printableFromStored(company: CompanyEntity, doc: CpeDocumentEntity, items: readonly CpeItemEntity[]): PrintableCpe {
+  if (!doc.xmlHash) throw new Error("El comprobante no tiene hash: no llegó a firmarse.");
+  const modified = doc.cpeType === "07" ? modifiedRefFromPayload(doc) : undefined;
+  const reason = (doc.rawPayload as { creditNoteInfo?: { discrepancyCode?: string; discrepancyReason?: string } }).creditNoteInfo;
+  return {
+    type: doc.cpeType as PrintableCpe["type"],
+    series: doc.series,
+    number: String(doc.correlative).padStart(8, "0"),
+    issueDate: doc.issueDate,
+    issueTime: doc.issueTime,
+    paymentMethod: doc.paymentMethod,
+    issuer: { ruc: company.ruc, legalName: company.legalName, tradeName: company.tradeName, address: company.addressLine },
+    customer: {
+      documentType: doc.clientDocType,
+      documentNumber: doc.clientDocNumber,
+      name: doc.clientName,
+      address: doc.clientAddress,
+    },
+    lines: [...items]
+      .sort((a, b) => a.lineNumber - b.lineNumber)
+      .map((item) => ({
+        quantity: Number(item.quantity),
+        unitCode: item.unitCode,
+        description: item.description,
+        unitValue: Number(item.unitValue),
+        unitPrice: Number(item.unitPrice),
+        lineExtensionAmount: Number((Number(item.totalAmount) - Number(item.igvAmount)).toFixed(2)),
+        igvAmount: Number(item.igvAmount),
+        totalAmount: Number(item.totalAmount),
+      })),
+    totals: {
+      taxable: Number(doc.operacionesGravadas),
+      exempt: Number(doc.operacionesExoneradas),
+      unaffected: Number(doc.operacionesInafectas),
+      free: Number(doc.operacionesGratuitas),
+      igv: Number(doc.montoIgv),
+      total: Number(doc.totalPagar),
+      currency: doc.currency,
+      amountInWords: doc.totalLetras,
+    },
+    hashCpe: doc.xmlHash,
+    modifiedDocument: modified
+      ? {
+          documentType: modified.cpeType as "01" | "03",
+          series: modified.series,
+          number: String(modified.correlative).padStart(8, "0"),
+          reasonCode: reason?.discrepancyCode ?? "",
+          reasonDescription: reason?.discrepancyReason ?? "",
+        }
+      : undefined,
+  } as PrintableCpe;
+}
+
+/** Comprobante emitido → documento de venta de la preliquidación (importes positivos; el cálculo resta las notas). */
+export function saleFromStoredCpe(doc: CpeDocumentEntity): Pdt621SaleDocument | null {
+  if (doc.cpeType !== "01" && doc.cpeType !== "03" && doc.cpeType !== "07") return null;
+  return {
+    cpeType: doc.cpeType,
+    series: doc.series,
+    correlative: doc.correlative,
+    issueDate: doc.issueDate,
+    status: doc.status,
+    currency: doc.currency,
+    exchangeRate: doc.exchangeRate,
+    taxableBase: doc.operacionesGravadas,
+    igvAmount: doc.montoIgv,
+    exoneratedAmount: doc.operacionesExoneradas,
+    inaffectedAmount: doc.operacionesInafectas,
+  };
+}

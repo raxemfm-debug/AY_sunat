@@ -16,6 +16,16 @@ export interface ApiResponse {
   headers: Headers;
 }
 
+export interface RawResponse {
+  status: number;
+  body: Buffer;
+  headers: Headers;
+  /** Cuerpo JSON cuando la respuesta es un error. */
+  json?: any;
+}
+
+type DownloadFn = (path: string) => Promise<RawResponse>;
+
 type RequestFn = (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<ApiResponse>;
 
 export interface ApiTestClient {
@@ -26,7 +36,9 @@ export interface ApiTestClient {
   /** Solicitud con la sesión del usuario por defecto. Pasa `authorization: ""` para ir sin sesión. */
   request: RequestFn;
   /** Solicitudes con la sesión de otro usuario, o sin sesión (null). */
-  as(user: TestUser | null): { request: RequestFn };
+  as(user: TestUser | null): { request: RequestFn; download: DownloadFn };
+  /** GET que devuelve el cuerpo en bytes (descargas de archivos). */
+  download: DownloadFn;
   /** Crea un usuario con sesión abierta (sin pasar por el freno de inicio de sesión). */
   createUser(email: string, fullName?: string): Promise<TestUser>;
   /** Vuelve a crear el usuario por defecto (tras vaciar la base de datos). */
@@ -67,12 +79,23 @@ export async function startApi(options: Omit<ApiServerOptions, "host">): Promise
     };
   }
 
+  function downloader(getUser: () => TestUser | null): DownloadFn {
+    return async (path) => {
+      const current = getUser();
+      const response = await fetch(`${baseUrl}${path}`, { headers: current ? { authorization: `Bearer ${current.token}` } : {} });
+      const body = Buffer.from(await response.arrayBuffer());
+      const isJson = (response.headers.get("content-type") ?? "").includes("application/json");
+      return { status: response.status, body, headers: response.headers, json: isJson && body.length ? JSON.parse(body.toString("utf8")) : undefined };
+    };
+  }
+
   const client: ApiTestClient = {
     baseUrl,
     services,
     user: await createUser("titular@aysunat.test", "Titular de Prueba"),
     request: requester(() => client.user),
-    as: (user) => ({ request: requester(() => user) }),
+    as: (user) => ({ request: requester(() => user), download: downloader(() => user) }),
+    download: downloader(() => client.user),
     createUser,
     async resetDefaultUser() {
       client.user = await createUser("titular@aysunat.test", "Titular de Prueba");
