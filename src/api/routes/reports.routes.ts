@@ -16,6 +16,7 @@ import {
   type ArchiveKind,
   type Pdt621Overrides,
 } from "../../modules/reports/index.js";
+import type { SireTxtOptions } from "../../modules/sire/txt-format.js";
 
 const CSV = "text/csv; charset=utf-8";
 
@@ -52,6 +53,28 @@ function pdtOverrides(query: URLSearchParams): Pdt621Overrides {
     if (!COEFFICIENT.test(value)) throw new ApiError(400, "INVALID_INPUT", `${key} debe estar entre 0 y 1 (hasta 6 decimales).`);
     out[key] = value;
   }
+  const pdt625 = query.get("coefficientFromPdt625");
+  if (pdt625 !== null && pdt625 !== "") {
+    if (pdt625 !== "true" && pdt625 !== "false") throw new ApiError(400, "INVALID_INPUT", "coefficientFromPdt625 debe ser true o false.");
+    out.coefficientFromPdt625 = pdt625 === "true";
+  }
+  return out;
+}
+
+/** Ajustes del TXT de SIRE para una descarga: `trailingSeparator=true|false`, `rceFields=37|41`. */
+function sireTxtOverrides(query: URLSearchParams, allowRceFields: boolean): Partial<SireTxtOptions> {
+  const out: Partial<SireTxtOptions> = {};
+  const trailing = query.get("trailingSeparator");
+  if (trailing !== null && trailing !== "") {
+    if (trailing !== "true" && trailing !== "false") throw new ApiError(400, "INVALID_INPUT", "trailingSeparator debe ser true o false.");
+    out.trailingSeparator = trailing === "true";
+  }
+  const fields = query.get("rceFields");
+  if (fields !== null && fields !== "") {
+    if (!allowRceFields) throw new ApiError(400, "INVALID_INPUT", "rceFields solo aplica al RCE (format=rce).");
+    if (fields !== "37" && fields !== "41") throw new ApiError(400, "INVALID_INPUT", "rceFields debe ser 37 o 41.");
+    out.rceFieldCount = Number(fields) as SireTxtOptions["rceFieldCount"];
+  }
   return out;
 }
 
@@ -68,7 +91,7 @@ export function registerReportRoutes(router: Router, services: ApiServices): voi
     const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:read");
     const period = requirePeriod(query.get("period"));
     const as = format(query.get("format"), ["json", "csv", "rvie"] as const);
-    if (as === "rvie") return sendFile(response, await reports.rvieFile(company, period));
+    if (as === "rvie") return sendFile(response, await reports.rvieFile(company, period, sireTxtOverrides(query, false)));
     const register = await reports.salesRegister(company, period);
     if (as === "csv") return sendFile(response, { body: toCsv(register.rows, SALES_CSV_COLUMNS), contentType: CSV, fileName: `${company.ruc}-ventas-${period}.csv` });
     sendJson(response, 200, register);
@@ -78,7 +101,7 @@ export function registerReportRoutes(router: Router, services: ApiServices): voi
     const { company } = await requireCompanyAccess(services, user, params.companyId, "purchases:read");
     const period = requirePeriod(query.get("period"));
     const as = format(query.get("format"), ["json", "csv", "rce"] as const);
-    if (as === "rce") return sendFile(response, await reports.rceFile(company, period));
+    if (as === "rce") return sendFile(response, await reports.rceFile(company, period, sireTxtOverrides(query, true)));
     const register = await reports.purchaseRegister(company, period);
     if (as === "csv") return sendFile(response, { body: toCsv(register.rows, PURCHASES_CSV_COLUMNS), contentType: CSV, fileName: `${company.ruc}-compras-${period}.csv` });
     sendJson(response, 200, register);
@@ -93,7 +116,7 @@ export function registerReportRoutes(router: Router, services: ApiServices): voi
     if (as === "csv") {
       const rows = Object.entries(result.casillas).map(([casilla, importe]) => ({ casilla, importe }));
       const body = toCsv(rows, [
-        { header: "Casilla (referencial)", value: (r) => r.casilla },
+        { header: "Casilla", value: (r) => r.casilla },
         { header: "Importe", value: (r) => r.importe, numeric: true },
       ]);
       return sendFile(response, { body, contentType: CSV, fileName: `${company.ruc}-preliquidacion-621-${period}.csv` });

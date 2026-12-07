@@ -61,3 +61,18 @@ export function parseQueueIntervalSeconds(raw: string | undefined): Parsed<numbe
 export function parseQueueMaxAttempts(raw: string | undefined): Parsed<number> {
   return parseIntegerInRange("SUNAT_QUEUE_MAX_ATTEMPTS", raw, DEFAULT_QUEUE_MAX_ATTEMPTS, 1, 100);
 }
+
+/** Palote final en los TXT de SIRE (SIRE_TXT_TRAILING_SEPARATOR). Por defecto false. */
+export function parseSireTrailingSeparator(raw: string | undefined): Parsed<boolean> {
+  return parseFlag("SIRE_TXT_TRAILING_SEPARATOR", raw);
+}
+
+export const DEFAULT_SIRE_RCE_FIELD_COUNT = 41;
+
+/** Campos del TXT del RCE (SIRE_RCE_FIELD_COUNT): 37, o 41 con los campos 38 a 41 vacíos. */
+export function parseSireRceFieldCount(raw: string | undefined): Parsed<37 | 41> {
+  const text = raw?.trim() ?? "";
+  if (text === "") return { ok: true, value: DEFAULT_SIRE_RCE_FIELD_COUNT };
+  if (text === "37" || text === "41") return { ok: true, value: Number(text) as 37 | 41 };
+  return { ok: false, message: `SIRE_RCE_FIELD_COUNT="${raw}" no es válido: usa 37 o 41.` };
+}

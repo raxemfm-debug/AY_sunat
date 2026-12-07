@@ -33,6 +33,7 @@ export interface PurchaseRegisterRow {
   fiscalCreditRestrictionReason?: string;
   isBancarizado: boolean;
   detractionProofNumber?: string;
+  modifiedDocument?: PurchaseDocumentRecord["modifiedDocument"];
   sireStatus: PurchaseDocumentRecord["sireStatus"];
 }
 
@@ -99,6 +100,7 @@ export function buildPurchaseRegister(period: string, records: readonly Purchase
       fiscalCreditRestrictionReason: p.fiscalCreditRestrictionReason,
       isBancarizado: p.isBancarizado,
       detractionProofNumber: p.detraction?.depositProofNumber,
+      modifiedDocument: p.modifiedDocument,
       sireStatus: p.sireStatus,
     };
     rows.push(row);
@@ -128,7 +130,7 @@ export function buildPurchaseRegister(period: string, records: readonly Purchase
   };
 }
 
-/** Líneas del RCE (sin los excluidos). Referencial: confirmar con la versión vigente de SIRE. */
+/** Líneas del RCE de reemplazo (Anexo 11), sin los excluidos. Las notas de crédito salen en negativo. */
 export function purchasesToRceLines(register: PurchaseRegister, company: { ruc: string; legalName: string }): SireRceLineData[] {
   return register.rows
     .filter((r) => r.sireStatus !== "EXCLUIDO")
@@ -158,9 +160,11 @@ export function purchasesToRceLines(register: PurchaseRegister, company: { ruc: 
         totalAmount: r.total,
         currency: r.currency,
         exchangeRate: r.exchangeRate,
-        detractionProofNumber: r.detractionProofNumber,
-        bancarizadoIndicator: r.isBancarizado ? "1" : "0",
-        statusCode: "1",
+        modifiedIssueDate: r.modifiedDocument?.issueDate,
+        modifiedCpeType: r.modifiedDocument?.docType,
+        modifiedSeries: r.modifiedDocument?.series,
+        modifiedCorrelative: r.modifiedDocument?.correlative,
+        modifiedDamCode: r.modifiedDocument?.damCode,
       };
     });
 }

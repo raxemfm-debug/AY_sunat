@@ -12,6 +12,7 @@ import { calculatePdt621 } from "../pdt621/pdt621-calculator.js";
 import type { Pdt621Input, Pdt621Result } from "../pdt621/types.js";
 import { generateRvieExport } from "../sire/rvie-generator.js";
 import { generateRceExport } from "../sire/rce-generator.js";
+import { resolveSireTxtOptions, type SireTxtOptions } from "../sire/txt-format.js";
 import { buildSalesRegister, periodRange, salesToRvieLines, type SalesRegister } from "./sales-register.js";
 import { buildPurchaseRegister, purchasesToRceLines, type PurchaseRegister } from "./purchase-register.js";
 import { cpeBaseName, printableFromStored, saleFromStoredCpe } from "./cpe-files.js";
@@ -60,6 +61,8 @@ export interface Pdt621Overrides {
   igvPerceptions?: string;
   igvRetentions?: string;
   incomeTaxCoefficient?: string;
+  /** El coeficiente sale de un PDT 625: se aplica aunque sea menor a 1.5% (de mayo a diciembre). */
+  coefficientFromPdt625?: boolean;
   prorrataCoefficient?: string;
 }
 
@@ -71,6 +74,8 @@ export interface Pdt621Report extends Pdt621Result {
 export interface DashboardSection<T> {
   available: boolean;
   data?: T;
+  /** La sección aplica pero no se pudo calcular (por ejemplo, una compra en dólares sin tipo de cambio). */
+  error?: string;
 }
 
 export interface PeriodDashboard {
@@ -86,8 +91,11 @@ export interface PeriodDashboard {
     byStatus: Record<string, number>;
   }>;
   purchases: DashboardSection<{ documents: number; total: string; creditoFiscal: string; withoutFiscalCredit: number }>;
-  /** Débito − crédito del período, antes de saldos a favor, percepciones y prorrata. Referencial. */
-  igvEstimate: DashboardSection<{ debito: string; credito: string; resultado: string }>;
+  /**
+   * Mismo cálculo que la preliquidación 621 (con prorrata), sin saldos ni percepciones informados:
+   * resultado = casilla 140 (débito − crédito); negativo es saldo a favor del mes.
+   */
+  igvEstimate: DashboardSection<{ debito: string; credito: string; prorrata: string; resultado: string; casilla140: string; casilla184: string }>;
   sunat: DashboardSection<{ failedJobs: number; pendingJobs: number; batchesInProcess: number }>;
   accounting: DashboardSection<{ status: string; totalEntries: number; isBalanced: boolean }>;
 }
@@ -100,8 +108,14 @@ export interface DashboardAccess {
 
 const pad8 = (n: number | string) => String(n).padStart(8, "0");
 
+export interface ReportSettings {
+  /** Formato por defecto de los TXT de SIRE (palote final, 37 o 41 campos en el RCE). */
+  sireTxt?: Partial<SireTxtOptions>;
+}
+
 export class ReportsService {
   private readonly printer = new CpePrintService();
+  private readonly sireTxt: SireTxtOptions;
 
   constructor(
     private readonly deps: {
@@ -113,7 +127,15 @@ export class ReportsService {
       accounting: PersistentAccountingService;
     },
     private readonly limits: ReportLimits = DEFAULT_REPORT_LIMITS,
-  ) {}
+    settings: ReportSettings = {},
+  ) {
+    this.sireTxt = resolveSireTxtOptions(settings.sireTxt);
+  }
+
+  /** Formato de los TXT de SIRE con que responde por defecto este servidor. */
+  get sireTxtDefaults(): SireTxtOptions {
+    return { ...this.sireTxt };
+  }
 
   private async periodDocuments(company: CompanyEntity, period: string): Promise<CpeDocumentEntity[]> {
     return this.deps.cpe.listByCompany(company.id, periodRange(period));
@@ -123,7 +145,11 @@ export class ReportsService {
 
   async salesRegister(company: CompanyEntity, period: string): Promise<SalesRegister> {
     const documents = await this.periodDocuments(company, period);
-    // Fecha de los comprobantes que modifican las notas de crédito (pueden ser de otro período).
+    return buildSalesRegister(period, documents, await this.modifiedIssueDates(company, documents));
+  }
+
+  /** Fecha de los comprobantes que modifican las notas de crédito (pueden ser de otro período). */
+  private async modifiedIssueDates(company: CompanyEntity, documents: readonly CpeDocumentEntity[]): Promise<Map<string, string>> {
     const inPeriod = new Map(documents.map((d) => [d.fullNumber, d.issueDate]));
     const dates = new Map<string, string>();
     for (const doc of documents) {
@@ -135,24 +161,30 @@ export class ReportsService {
       const date = inPeriod.get(key) ?? (await this.deps.cpe.findByFullNumber(company.id, key))?.document.issueDate;
       if (date) dates.set(key, date);
     }
-    return buildSalesRegister(period, documents, dates);
+    return dates;
   }
 
   async purchaseRegister(company: CompanyEntity, period: string): Promise<PurchaseRegister> {
     return buildPurchaseRegister(period, await this.deps.purchases.listByPeriod(company.ruc, period));
   }
 
-  /** Archivo del RVIE (TXT dentro de ZIP, nombre LE...). Formato referencial. */
-  async rvieFile(company: CompanyEntity, period: string): Promise<FileDownload> {
+  /**
+   * Archivo de reemplazo de propuesta del RVIE (TXT dentro de ZIP, nombre LE...140400...).
+   * `txt` cambia, solo para esta descarga, el palote final.
+   */
+  async rvieFile(company: CompanyEntity, period: string, txt: Partial<SireTxtOptions> = {}): Promise<FileDownload> {
     const register = await this.salesRegister(company, period);
-    const result = await generateRvieExport(company.ruc, period, salesToRvieLines(register, company), { zip: true });
+    const result = await generateRvieExport(company.ruc, period, salesToRvieLines(register, company), { ...this.sireTxt, ...txt, zip: true });
     return { body: Buffer.from(result.zipBuffer!), contentType: "application/zip", fileName: result.zipFileName! };
   }
 
-  /** Archivo del RCE (TXT dentro de ZIP, nombre LE...). Formato referencial. */
-  async rceFile(company: CompanyEntity, period: string): Promise<FileDownload> {
+  /**
+   * Archivo de reemplazo de propuesta del RCE (TXT dentro de ZIP, nombre LE...080400...).
+   * `txt` cambia, solo para esta descarga, el palote final y si van 37 o 41 campos.
+   */
+  async rceFile(company: CompanyEntity, period: string, txt: Partial<SireTxtOptions> = {}): Promise<FileDownload> {
     const register = await this.purchaseRegister(company, period);
-    const result = await generateRceExport(company.ruc, period, purchasesToRceLines(register, company), { zip: true });
+    const result = await generateRceExport(company.ruc, period, purchasesToRceLines(register, company), { ...this.sireTxt, ...txt, zip: true });
     return { body: Buffer.from(result.zipBuffer!), contentType: "application/zip", fileName: result.zipFileName! };
   }
 
@@ -166,6 +198,7 @@ export class ReportsService {
       this.periodDocuments(company, period),
       this.deps.purchases.listByPeriod(company.ruc, period),
     ]);
+    const dates = await this.modifiedIssueDates(company, documents);
     let accumulatedSource: Pdt621Report["accumulatedSource"] = "INFORMADO";
     let accumulated = overrides.accumulatedNetRevenueBeforePeriod;
     if (accumulated === undefined) {
@@ -176,7 +209,7 @@ export class ReportsService {
       companyRuc: company.ruc,
       regime: company.taxRegime,
       period,
-      sales: documents.map(saleFromStoredCpe).filter((s): s is NonNullable<typeof s> => s !== null),
+      sales: documents.map((doc) => saleFromStoredCpe(doc, dates)).filter((s): s is NonNullable<typeof s> => s !== null),
       purchases: purchases.filter((p) => p.sireStatus !== "EXCLUIDO"),
       accumulatedNetRevenueBeforePeriod: accumulated,
       previousIgvCreditBalance: overrides.previousIgvCreditBalance,
@@ -184,6 +217,7 @@ export class ReportsService {
       igvPerceptions: overrides.igvPerceptions,
       igvRetentions: overrides.igvRetentions,
       incomeTaxCoefficient: overrides.incomeTaxCoefficient,
+      coefficientFromPdt625: overrides.coefficientFromPdt625,
       prorrataCoefficient: overrides.prorrataCoefficient,
     };
     const result = calculatePdt621(input);
@@ -332,9 +366,25 @@ export class ReportsService {
       };
     }
     if (sales && purchases) {
-      const debito = new Decimal(sales.totals.igv);
-      const credito = new Decimal(purchases.totals.creditoFiscal);
-      result.igvEstimate.data = { debito: debito.toFixed(2), credito: credito.toFixed(2), resultado: debito.minus(credito).toFixed(2) };
+      if (company.taxRegime === "NRUS") {
+        result.igvEstimate = { available: false };
+      } else {
+        // El mismo cálculo de la preliquidación 621, para que ambos números nunca se contradigan.
+        let pdt: Pdt621Report | undefined;
+        try {
+          pdt = await this.pdt621(company, period);
+        } catch (error) {
+          result.igvEstimate.error = error instanceof Error ? error.message : String(error);
+        }
+        if (pdt) result.igvEstimate.data = {
+          debito: pdt.igv.debitoFiscal,
+          credito: pdt.igv.creditoFiscal,
+          prorrata: pdt.compras.prorrataAplicada,
+          resultado: pdt.igv.impuestoResultante,
+          casilla140: pdt.casillas["140"],
+          casilla184: pdt.casillas["184"],
+        };
+      }
     }
     if (access.accounting) {
       const record = await this.deps.accounting.getPeriodRecord(company.id, period);

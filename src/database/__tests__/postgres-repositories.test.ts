@@ -198,6 +198,13 @@ describe.skipIf(!adminUrl)('Persistencia PostgreSQL real', () => {
       expect(await persistence.purchases.getSupplier(COMPANY_RUC, SUPPLIER_RUC)).not.toBeNull();
     });
 
+    it('guarda el comprobante que modifica una nota de crédito (campos 28 a 32 del RCE)', async () => {
+      const modifiedDocument = { docType: '01' as const, series: 'F001', correlative: '1234', issueDate: '2026-02-20' };
+      const saved = await purchases.registerPurchase(purchaseInput({ docType: '07', series: 'FC01', correlative: 7, modifiedDocument }));
+      const loaded = await purchases.findByCar(COMPANY_RUC, saved.car);
+      expect(loaded?.modifiedDocument).toEqual(modifiedDocument);
+    });
+
     it('bloquea el mismo comprobante en el mismo o en otro período', async () => {
       await purchases.registerPurchase(purchaseInput());
       await expect(purchases.registerPurchase(purchaseInput())).rejects.toBeInstanceOf(DuplicatePurchaseError);

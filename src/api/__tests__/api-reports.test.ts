@@ -110,7 +110,10 @@ for (const backend of backends) {
       const zip = await JSZip.loadAsync(rvie.body);
       const [name] = Object.keys(zip.files);
       expect(name).toMatch(/^LE10445533811202612/);
-      expect((await zip.file(name)!.async("string")).trim().split(/\r?\n/)).toHaveLength(3);
+      const rvieLines = (await zip.file(name)!.async("string")).trim().split(/\r?\n/);
+      expect(rvieLines).toHaveLength(3);
+      for (const line of rvieLines) expect(line.split("|")).toHaveLength(33);
+      expect((await api.request("GET", C(`/reports/sales?period=${PERIOD}&format=rvie&rceFields=37`))).status).toBe(400);
     });
 
     it("un nombre de cliente con fórmula no se ejecuta al abrir el CSV", async () => {
@@ -133,6 +136,20 @@ for (const backend of backends) {
       const rce = await api.download(C(`/reports/purchases?period=${PERIOD}&format=rce`));
       expect(rce.status).toBe(200);
       expect(rce.headers.get("content-disposition")).toMatch(/filename="LE10445533811202612.*\.zip"/);
+      const rceLine = async (query: string) => {
+        const res = await api.download(C(`/reports/purchases?period=${PERIOD}&format=rce${query}`));
+        expect(res.status).toBe(200);
+        const zip = await JSZip.loadAsync(res.body);
+        const [name] = Object.keys(zip.files);
+        return (await zip.file(name)!.async("string")).trim().split(/\r?\n/)[0];
+      };
+      expect((await rceLine("")).split("|")).toHaveLength(41);
+      expect((await rceLine("&rceFields=37")).split("|")).toHaveLength(37);
+      const trailing = await rceLine("&rceFields=37&trailingSeparator=true");
+      expect(trailing.endsWith("|")).toBe(true);
+      expect(trailing.split("|")).toHaveLength(38);
+      expect((await api.request("GET", C(`/reports/purchases?period=${PERIOD}&format=rce&rceFields=40`))).status).toBe(400);
+      expect((await api.request("GET", C(`/reports/purchases?period=${PERIOD}&format=rce&trailingSeparator=si`))).status).toBe(400);
       const csv = await api.download(C(`/reports/purchases?period=${PERIOD}&format=csv`));
       expect(csv.body.toString("utf8")).toContain("PROVEEDOR CENTRAL S.A.C.");
     });
@@ -223,7 +240,7 @@ for (const backend of backends) {
       expect(computed.json.accumulatedSource).toBe("CALCULADO");
       expect((await api.request("GET", C(`/reports/pdt621?period=${PERIOD}&igvRetentions=-5`))).status).toBe(400);
       const csv = await api.download(C(`/reports/pdt621?period=${PERIOD}&format=csv`));
-      expect(csv.body.toString("utf8")).toContain("Casilla (referencial)");
+      expect(csv.body.toString("utf8")).toContain("Casilla,Importe");
     });
 
     it("libros contables en CSV", async () => {
@@ -244,7 +261,8 @@ for (const backend of backends) {
       const res = await api.request("GET", C(`/reports/dashboard?period=${PERIOD}`));
       expect(res.status, JSON.stringify(res.json)).toBe(200);
       expect(res.json.sales.data).toMatchObject({ documents: 1, igv: "360.00", byStatus: { ACEPTADO: 1 } });
-      expect(res.json.igvEstimate.data).toEqual({ debito: "360.00", credito: "180.00", resultado: "180.00" });
+      // Mismo cálculo que la preliquidación 621 (casillas 140 y 184).
+      expect(res.json.igvEstimate.data).toEqual({ debito: "360.00", credito: "180.00", prorrata: "1.0000", resultado: "180.00", casilla140: "180.00", casilla184: "180.00" });
       expect(res.json.accounting.data.status).toBe("OPEN");
     });
 

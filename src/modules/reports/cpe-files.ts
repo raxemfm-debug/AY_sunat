@@ -66,9 +66,21 @@ export function printableFromStored(company: CompanyEntity, doc: CpeDocumentEnti
 }
 
 /** Comprobante emitido → documento de venta de la preliquidación (importes positivos; el cálculo resta las notas). */
-export function saleFromStoredCpe(doc: CpeDocumentEntity): Pdt621SaleDocument | null {
+/**
+ * Documento de venta para la preliquidación 621.
+ * `modifiedIssueDates` (número completo → fecha) ubica cada nota de crédito en la casilla 100 o 102.
+ */
+export function saleFromStoredCpe(
+  doc: CpeDocumentEntity,
+  modifiedIssueDates: ReadonlyMap<string, string> = new Map(),
+): Pdt621SaleDocument | null {
   if (doc.cpeType !== "01" && doc.cpeType !== "03" && doc.cpeType !== "07") return null;
+  const modified = doc.cpeType === "07" ? modifiedRefFromPayload(doc) : undefined;
+  const modifiedIssueDate = modified
+    ? modifiedIssueDates.get(`${modified.series}-${String(modified.correlative).padStart(8, "0")}`)
+    : undefined;
   return {
+    modifiedIssueDate,
     cpeType: doc.cpeType,
     series: doc.series,
     correlative: doc.correlative,

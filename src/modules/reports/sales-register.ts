@@ -198,7 +198,10 @@ export function buildSalesRegister(
   };
 }
 
-/** Líneas del RVIE (formato de reemplazo de propuesta). Referencial: confirmar con la versión vigente de SIRE. */
+/**
+ * Líneas del RVIE de reemplazo (Anexo 3). El CAR no se escribe (va vacío); una NC sobre un
+ * comprobante de un período anterior va a los campos 16 y 18.
+ */
 export function salesToRvieLines(register: SalesRegister, company: { ruc: string; legalName: string }): SireRvieLineData[] {
   return register.rows.map((row) => ({
     companyRuc: company.ruc,

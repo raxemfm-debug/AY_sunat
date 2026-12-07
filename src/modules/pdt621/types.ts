@@ -2,8 +2,9 @@
  * PRELIQUIDACIÓN DEL FORMULARIO VIRTUAL 621 (IGV - RENTA MENSUAL)
  *
  * Uso interno y de revisión. No presenta declaraciones ante SUNAT.
- * Los números de casilla son referenciales: confirmarlos con la versión
- * vigente del Formulario Virtual 621 antes de trasladar importes.
+ * Casillas cotejadas con la "Ayuda para el registro del Formulario Virtual N° 621"
+ * de SUNAT. Es una preliquidación: SUNAT propone los importes desde el RVIE/RCE
+ * presentados, y esos son los que valen al declarar.
  */
 import { CurrencyCode, TaxRegimeCode } from '../../core/tax-engine/types.js';
 import { PurchaseDocumentRecord } from '../purchases/types.js';
@@ -30,6 +31,11 @@ export interface Pdt621SaleDocument {
   exoneratedAmount?: number | string;
   inaffectedAmount?: number | string;
   exportAmount?: number | string;
+  /**
+   * Fecha (YYYY-MM-DD) del comprobante que modifica una nota de crédito.
+   * Del mismo mes → resta en la casilla 100; de un mes anterior → casilla 102.
+   */
+  modifiedIssueDate?: string;
 }
 
 export interface Pdt621Input {
@@ -44,8 +50,14 @@ export interface Pdt621Input {
   previousIncomeTaxCreditBalance?: number | string;
   igvPerceptions?: number | string;
   igvRetentions?: number | string;
-  /** Coeficiente de pagos a cuenta (RG, o RMT tras superar 300 UIT). */
+  /** Coeficiente de pagos a cuenta (casilla 380; RG, o RMT tras superar 300 UIT). */
   incomeTaxCoefficient?: number | string;
+  /**
+   * true si el coeficiente sale de un PDT 625 (estado financiero al 30/04 para mayo-julio
+   * o al 31/07 para agosto-diciembre): se aplica aunque sea menor a 1.5%.
+   * Sin PDT 625 (y siempre de enero a abril) se aplica el mayor entre coeficiente y 1.5%.
+   */
+  coefficientFromPdt625?: boolean;
   /** Proporción de crédito fiscal (prorrata) de los últimos 12 meses, entre 0 y 1. */
   prorrataCoefficient?: number | string;
   customUit?: number | string;
@@ -54,13 +66,20 @@ export interface Pdt621Input {
 export interface Pdt621SalesSection {
   documentsCounted: number;
   documentsExcluded: number;
-  ventasGravadas: string; // 100
+  /** Casilla 100: ventas gravadas netas de las notas de crédito del mismo mes. */
+  ventasGravadas: string;
   igvVentasGravadas: string; // 101
-  descuentosNotasCredito: string; // 102
+  /** Notas de crédito sobre ventas del mismo mes (ya restadas en 100/101). */
+  notasCreditoMismoPeriodo: string;
+  igvNotasCreditoMismoPeriodo: string;
+  /** Casilla 102: descuentos y devoluciones sobre ventas de meses anteriores. */
+  descuentosNotasCredito: string;
   igvDescuentosNotasCredito: string; // 103
+  /** 100 − 102 (base de la prorrata y de los ingresos netos). */
   ventasNetasGravadas: string;
+  /** 101 − 103. */
   debitoFiscal: string;
-  ventasNoGravadas: string; // exoneradas + inafectas
+  ventasNoGravadas: string; // 105: exoneradas + inafectas, netas
   exportaciones: string; // 106
 }
 
@@ -75,16 +94,16 @@ export interface Pdt621PurchasesSection {
   igvComunConCredito: string;
   baseSinCredito: string;
   igvSinCredito: string;
-  adquisicionesNoGravadas: string;
+  adquisicionesNoGravadas: string; // 120
   creditoFiscal: string;
 }
 
 export interface Pdt621IgvSection {
   debitoFiscal: string;
   creditoFiscal: string;
-  impuestoResultante: string;
-  saldoFavorAnterior: string;
-  tributoTrasSaldo: string;
+  impuestoResultante: string; // 140
+  saldoFavorAnterior: string; // 145
+  tributoTrasSaldo: string; // 184
   percepcionesAplicadas: string;
   retencionesAplicadas: string;
   igvAPagar: string; // 189
@@ -101,8 +120,12 @@ export interface Pdt621IncomeTaxSection {
   supero300Uit: boolean;
   tasaAplicada: string; // decimal, ej. "0.0100"
   tasaAplicadaLabel: string;
-  cuotaCalculada: string;
-  saldoFavorAnterior: string;
+  /** Coeficiente informado (casilla 380), si aplica. */
+  coeficiente?: string;
+  /** Cómo se eligió la tasa (art. 85 LIR: mayor entre coeficiente y 1.5%, o coeficiente del PDT 625). */
+  criterio: string;
+  cuotaCalculada: string; // 312 (= 302)
+  saldoFavorAnterior: string; // 303
   rentaAPagar: string; // 307
   nuevoSaldoFavorRenta: string;
 }
@@ -119,7 +142,7 @@ export interface Pdt621Result {
   igv: Pdt621IgvSection;
   renta: Pdt621IncomeTaxSection;
   totalAPagar: string;
-  /** Casillas referenciales → importe. Confirmar numeración con el FV 621 vigente. */
+  /** Casilla del FV 621 → importe. Los saldos a favor (140, 184, 304) salen en negativo. */
   casillas: Record<string, string>;
   warnings: string[];
 }

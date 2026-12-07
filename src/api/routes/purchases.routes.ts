@@ -86,6 +86,7 @@ export function parsePurchase(companyRuc: string, body: JsonObject): PurchaseDoc
           series: requiredString(modified, "series", 4).toUpperCase(),
           correlative: requiredAmount(modified, "correlative"),
           issueDate: requiredDate(modified, "issueDate"),
+          damCode: optionalString(modified, "damCode", 3),
         }
       : undefined,
     items: requiredObjectArray(body, "items", 500).map(parseItem),

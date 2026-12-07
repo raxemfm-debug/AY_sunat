@@ -1,4 +1,4 @@
-import { ReportsService } from "../modules/reports/reports.service.js";
+import { DEFAULT_REPORT_LIMITS, ReportsService, type ReportSettings } from "../modules/reports/reports.service.js";
 import { AccessControlService } from "../modules/auth/access-control.service.js";
 import { DEFAULT_SESSION_TTL_MS, LoginThrottle, LoginThrottleOptions, SessionService } from "../modules/auth/session.service.js";
 import type { Persistence } from "../database/persistence.js";
@@ -88,6 +88,7 @@ export function createApiServices(
   settings: Partial<EmissionSettings> = {},
   auth: Partial<AuthSettings> = {},
   security: SecuritySettings = {},
+  reportSettings: ReportSettings = {},
 ): ApiServices {
   const authSettings: AuthSettings = {
     allowSignup: auth.allowSignup ?? false,
@@ -142,7 +143,7 @@ export function createApiServices(
     jobs: persistence.sunatJobs,
     purchases,
     accounting,
-  });
+  }, DEFAULT_REPORT_LIMITS, reportSettings);
   return {
     companies: persistence.companies,
     cpe: persistence.cpe,
