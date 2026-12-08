@@ -7,7 +7,7 @@ import {
   SireSettlementIntegrationPayload,
   SireCpeInput,
 } from "./types.js";
-import { generateRvieExport } from "./rvie-generator.js";
+import { generateRvieExport, type SireExportOptions } from "./rvie-generator.js";
 import { generateRceExport } from "./rce-generator.js";
 import { detectDuplicates, DuplicateDetectionResult } from "./duplicate-detector.js";
 import { buildSireCar } from "./car-generator.js";
@@ -64,10 +64,11 @@ export class SireOrchestrator {
   /**
    * Mapea un registro de compra al formato reglamentario de RCE (Libro 8.4)
    */
-  public mapPurchaseToRceLine(purchase: PurchaseDocumentRecord): SireRceLineData {
+  public mapPurchaseToRceLine(purchase: PurchaseDocumentRecord, companyName = ""): SireRceLineData {
     return {
       companyRuc: purchase.companyRuc,
-      companyName: purchase.supplier.name,
+      // Campo 2 del RCE: nombre del adquirente (la empresa), no del proveedor.
+      companyName,
       period: purchase.accountingPeriod,
       car: purchase.car,
       issueDate: purchase.issueDate,
@@ -88,9 +89,13 @@ export class SireOrchestrator {
       totalAmount: purchase.totals.totalAdquisicion,
       currency: purchase.currency,
       exchangeRate: purchase.exchangeRate,
+      modifiedIssueDate: purchase.modifiedDocument?.issueDate,
+      modifiedCpeType: purchase.modifiedDocument?.docType,
+      modifiedSeries: purchase.modifiedDocument?.series,
+      modifiedCorrelative: purchase.modifiedDocument?.correlative,
+      modifiedDamCode: purchase.modifiedDocument?.damCode,
       detractionDepositDate: purchase.detraction?.depositDate,
       detractionProofNumber: purchase.detraction?.depositProofNumber,
-      classificationCode: "1",
       bancarizadoIndicator: purchase.isBancarizado ? "1" : "0",
       statusCode: "1",
     };
@@ -139,7 +144,7 @@ export class SireOrchestrator {
     company: CompanyProfile,
     period: string, // "YYYY-MM"
     cpeList: SireCpeInput[],
-    options: { zip?: boolean } = {}
+    options: SireExportOptions = {}
   ): Promise<SireExportResult> {
     const validCpes = cpeList.filter((c) => c.status !== "RECHAZADO" && c.status !== "BORRADOR");
     const lines = validCpes.map((c) => this.mapCpeToRvieLine(c, company, period));
@@ -152,12 +157,12 @@ export class SireOrchestrator {
   public async generateRceBook(
     companyRuc: string,
     period: string, // "YYYY-MM"
-    options: { zip?: boolean } = {}
+    options: SireExportOptions & { companyName?: string } = {}
   ): Promise<SireExportResult> {
     const purchases = this.purchaseService.listByPeriod(period, companyRuc).filter(
       (p) => p.sireStatus !== "EXCLUIDO"
     );
-    const lines = purchases.map((p) => this.mapPurchaseToRceLine(p));
+    const lines = purchases.map((p) => this.mapPurchaseToRceLine(p, options.companyName));
     return generateRceExport(companyRuc, period, lines, options);
   }
 

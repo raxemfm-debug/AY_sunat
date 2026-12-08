@@ -56,9 +56,10 @@ function validateInput(input: Pdt621Input): { year: number } {
 }
 
 function summarizeSales(sales: Pdt621SaleDocument[], period: string, warnings: string[]) {
-  let gravadas = ZERO, igvGravadas = ZERO, nc = ZERO, igvNc = ZERO;
-  let noGravadas = ZERO, exportaciones = ZERO, ncNoGravadas = ZERO;
-  let counted = 0, excluded = 0;
+  let gravadas = ZERO, igvGravadas = ZERO;
+  let ncSame = ZERO, igvNcSame = ZERO, ncPrev = ZERO, igvNcPrev = ZERO;
+  let noGravadas = ZERO, exportaciones = ZERO, ncNoGravadas = ZERO, ncExport = ZERO;
+  let counted = 0, excluded = 0, ncUnknown = 0;
 
   for (const s of sales) {
     const ref = `${s.cpeType}-${s.series}-${s.correlative}`;
@@ -76,9 +77,18 @@ function summarizeSales(sales: Pdt621SaleDocument[], period: string, warnings: s
     const exp = toDecimal(s.exportAmount, `${ref}.exportAmount`).mul(fx);
 
     if (s.cpeType === '07') {
-      nc = nc.plus(base);
-      igvNc = igvNc.plus(igv);
-      ncNoGravadas = ncNoGravadas.plus(noGrav).plus(exp);
+      // Del mismo mes: resta en 100/101. De un mes anterior: 102/103.
+      const modifiedPeriod = s.modifiedIssueDate?.slice(0, 7);
+      if (!modifiedPeriod) ncUnknown++;
+      if (modifiedPeriod && modifiedPeriod < period) {
+        ncPrev = ncPrev.plus(base);
+        igvNcPrev = igvNcPrev.plus(igv);
+      } else {
+        ncSame = ncSame.plus(base);
+        igvNcSame = igvNcSame.plus(igv);
+      }
+      ncNoGravadas = ncNoGravadas.plus(noGrav);
+      ncExport = ncExport.plus(exp);
     } else {
       gravadas = gravadas.plus(base);
       igvGravadas = igvGravadas.plus(igv);
@@ -88,18 +98,30 @@ function summarizeSales(sales: Pdt621SaleDocument[], period: string, warnings: s
     counted++;
   }
 
+  if (ncUnknown > 0) {
+    warnings.push(`${ncUnknown} nota(s) de crédito sin fecha del comprobante modificado: se restaron de la casilla 100 como si fueran del mismo mes.`);
+  }
   const netNoGravadas = noGravadas.minus(ncNoGravadas);
   if (netNoGravadas.isNegative()) {
     warnings.push('Las notas de crédito de operaciones no gravadas superan las ventas no gravadas del período.');
   }
+  const c100 = money(gravadas.minus(ncSame));
+  const c101 = money(igvGravadas.minus(igvNcSame));
+  if (c100.isNegative()) {
+    warnings.push('Las notas de crédito del mes superan las ventas gravadas del mes: revise los comprobantes.');
+  }
+  if (ncPrev.gt(pos(c100))) {
+    warnings.push('Los descuentos de la casilla 102 superan las ventas gravadas del mes: el exceso se arrastra a los meses siguientes (no se arrastró automáticamente).');
+  }
   return {
     counted, excluded,
-    gravadas: money(gravadas), igvGravadas: money(igvGravadas),
-    nc: money(nc), igvNc: money(igvNc),
-    netGravadas: money(gravadas.minus(nc)),
-    debito: money(igvGravadas.minus(igvNc)),
+    c100, c101,
+    ncSame: money(ncSame), igvNcSame: money(igvNcSame),
+    c102: money(ncPrev), c103: money(igvNcPrev),
+    netGravadas: money(c100.minus(ncPrev)),
+    debito: money(c101.minus(igvNcPrev)),
     noGravadas: money(pos(netNoGravadas)),
-    exportaciones: money(exportaciones),
+    exportaciones: money(pos(exportaciones.minus(ncExport))),
   };
 }
 
@@ -171,19 +193,42 @@ function calculateIncomeTax(
     ? toDecimal(input.incomeTaxCoefficient, 'incomeTaxCoefficient')
     : undefined;
 
+  const month = Number(input.period.slice(5, 7));
+  const art85Percentage = new Decimal('0.015');
+  // Art. 85 LIR (ayuda FV 621, casilla 312): enero-abril, el mayor entre coeficiente y 1.5%;
+  // mayo-diciembre, el coeficiente del PDT 625 si se presentó; si no, el mayor de ambos.
+  const art85 = (): { rate: Decimal; usesCoefficient: boolean; criterio: string } => {
+    if (!coefficient || coefficient.lte(0)) {
+      return { rate: art85Percentage, usesCoefficient: false, criterio: 'Sin coeficiente informado: 1.5% (casilla 315).' };
+    }
+    if (input.coefficientFromPdt625 && month >= 5) {
+      return { rate: coefficient, usesCoefficient: true, criterio: 'Coeficiente del PDT 625 (casilla 380), aunque sea menor a 1.5%.' };
+    }
+    if (input.coefficientFromPdt625 && month < 5) {
+      warnings.push('De enero a abril no se aplica el coeficiente del PDT 625: se usó el mayor entre coeficiente y 1.5%.');
+    }
+    const usesCoefficient = coefficient.gt(art85Percentage);
+    return {
+      rate: usesCoefficient ? coefficient : art85Percentage,
+      usesCoefficient,
+      criterio: 'Mayor entre el coeficiente (casilla 380) y 1.5% (casilla 315).',
+    };
+  };
+
   let method: Pdt621IncomeTaxSection['method'];
   let rate: Decimal;
+  let criterio: string;
   switch (input.regime) {
     case 'RMT':
       if (!supero300) {
         method = 'RMT_TASA';
         rate = new Decimal(cfg.rmtMonthlyRateLow);
-      } else if (coefficient && coefficient.gt(0)) {
-        method = 'RMT_COEFICIENTE';
-        rate = coefficient;
+        criterio = `Ingresos acumulados hasta 300 UIT: ${new Decimal(cfg.rmtMonthlyRateLow).mul(100).toString()}%.`;
       } else {
-        method = 'RMT_TASA';
-        rate = new Decimal(cfg.rmtMonthlyRateHigh);
+        const r = art85();
+        method = r.usesCoefficient ? 'RMT_COEFICIENTE' : 'RMT_TASA';
+        rate = r.rate;
+        criterio = `Ingresos acumulados sobre 300 UIT. ${r.criterio}`;
       }
       if (accumulated.gt(uit.mul(cfg.rmtMaxRevenueUit))) {
         warnings.push(`Los ingresos acumulados superan ${cfg.rmtMaxRevenueUit} UIT: corresponde evaluar el paso al Régimen General.`);
@@ -192,19 +237,20 @@ function calculateIncomeTax(
     case 'RER':
       method = 'RER_CUOTA';
       rate = new Decimal(cfg.rerMonthlyRate);
+      criterio = 'Cuota cancelatoria del RER sobre los ingresos netos.';
       if (accumulated.gt(cfg.rerMaxRevenuePen)) {
         warnings.push(`Los ingresos acumulados superan S/ ${cfg.rerMaxRevenuePen}: el RER deja de ser aplicable.`);
       }
       break;
-    default:
-      if (coefficient && coefficient.gt(0)) {
-        method = 'RG_COEFICIENTE';
-        rate = coefficient;
-      } else {
-        method = 'RG_TASA';
-        rate = new Decimal('0.015');
+    default: {
+      const r = art85();
+      method = r.usesCoefficient ? 'RG_COEFICIENTE' : 'RG_TASA';
+      rate = r.rate;
+      criterio = r.criterio;
+      if (!coefficient) {
         warnings.push('Régimen General sin coeficiente informado: se aplicó 1.5%. Verifique el sistema de pagos a cuenta que corresponde.');
       }
+    }
   }
 
   const cuota = money(ingresosMes.mul(rate));
@@ -222,6 +268,8 @@ function calculateIncomeTax(
     supero300Uit: supero300,
     tasaAplicada: rate.toFixed(4),
     tasaAplicadaLabel: `${rate.mul(100).toDecimalPlaces(2).toString()}%`,
+    coeficiente: coefficient && coefficient.gt(0) && input.regime !== 'RER' && (input.regime !== 'RMT' || supero300) ? coefficient.toFixed(4) : undefined,
+    criterio,
     cuotaCalculada: fmt(cuota),
     saldoFavorAnterior: fmt(previous),
     rentaAPagar: fmt(pos(cuota.minus(previous))),
@@ -242,9 +290,6 @@ export function calculatePdt621(input: Pdt621Input): Pdt621Result {
 
   // 1. Ventas
   const s = summarizeSales(input.sales, input.period, warnings);
-  if (s.netGravadas.isNegative()) {
-    warnings.push('Las notas de crédito superan las ventas gravadas del período: revise los comprobantes.');
-  }
 
   // 2. Compras
   const p = summarizePurchases(input.purchases, input);
@@ -273,10 +318,12 @@ export function calculatePdt621(input: Pdt621Input): Pdt621Result {
   const ventas = {
     documentsCounted: s.counted,
     documentsExcluded: s.excluded,
-    ventasGravadas: fmt(s.gravadas),
-    igvVentasGravadas: fmt(s.igvGravadas),
-    descuentosNotasCredito: fmt(s.nc),
-    igvDescuentosNotasCredito: fmt(s.igvNc),
+    ventasGravadas: fmt(s.c100),
+    igvVentasGravadas: fmt(s.c101),
+    notasCreditoMismoPeriodo: fmt(s.ncSame),
+    igvNotasCreditoMismoPeriodo: fmt(s.igvNcSame),
+    descuentosNotasCredito: fmt(s.c102),
+    igvDescuentosNotasCredito: fmt(s.c103),
     ventasNetasGravadas: fmt(s.netGravadas),
     debitoFiscal: fmt(s.debito),
     ventasNoGravadas: fmt(s.noGravadas),
@@ -327,13 +374,24 @@ export function calculatePdt621(input: Pdt621Input): Pdt621Result {
       '101': ventas.igvVentasGravadas,
       '102': ventas.descuentosNotasCredito,
       '103': ventas.igvDescuentosNotasCredito,
+      '105': ventas.ventasNoGravadas,
       '106': ventas.exportaciones,
       '107': compras.baseGravadaExclusiva,
       '108': compras.igvGravadaExclusiva,
       '110': compras.baseGravadaComun,
       '111': compras.igvComunConCredito,
+      '120': compras.adquisicionesNoGravadas,
+      '173': compras.prorrataAplicada,
+      '140': igv.impuestoResultante,
+      '145': igv.saldoFavorAnterior,
+      '184': igv.tributoTrasSaldo,
+      '171': fmt(percepciones),
       '189': igv.igvAPagar,
       '301': renta.ingresosNetosMes,
+      '312': renta.cuotaCalculada,
+      '302': renta.cuotaCalculada,
+      '303': renta.saldoFavorAnterior,
+      '304': fmt(new Decimal(renta.cuotaCalculada).minus(renta.saldoFavorAnterior)),
       '307': renta.rentaAPagar,
     },
     warnings,

@@ -10,6 +10,7 @@ import { registerCompanyRoutes } from "./routes/companies.routes.js";
 import { registerCpeRoutes } from "./routes/cpe.routes.js";
 import { registerCredentialRoutes } from "./routes/credentials.routes.js";
 import { registerMemberRoutes } from "./routes/members.routes.js";
+import { registerReportRoutes } from "./routes/reports.routes.js";
 import { registerPurchaseRoutes } from "./routes/purchases.routes.js";
 import { registerSunatBatchRoutes } from "./routes/sunat-batch.routes.js";
 import { registerSunatQueueRoutes } from "./routes/sunat-queue.routes.js";
@@ -48,6 +49,7 @@ export function createApiServer(input: ApiServerOptions): Server {
   registerSunatQueueRoutes(router, services);
   registerPurchaseRoutes(router, services);
   registerAccountingRoutes(router, services);
+  registerReportRoutes(router, services);
   if (input.application) registerAnnualCloseRoutes(router, input.application, services);
 
   const logError = input.logError ?? ((error, context) => {

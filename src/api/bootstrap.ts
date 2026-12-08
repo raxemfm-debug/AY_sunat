@@ -9,6 +9,8 @@ import {
   parseQueueIntervalSeconds,
   parseQueueMaxAttempts,
   parseSessionTtlHours,
+  parseSireRceFieldCount,
+  parseSireTrailingSeparator,
   type Parsed,
 } from "./config.js";
 
@@ -44,6 +46,10 @@ export function createRuntimeFromEnv(processName: string): Runtime {
     : !production;
   const intervalSeconds = required(parseQueueIntervalSeconds(process.env.SUNAT_QUEUE_INTERVAL_SECONDS));
   const maxAttempts = required(parseQueueMaxAttempts(process.env.SUNAT_QUEUE_MAX_ATTEMPTS));
+  const sireTxt = {
+    trailingSeparator: required(parseSireTrailingSeparator(process.env.SIRE_TXT_TRAILING_SEPARATOR)),
+    rceFieldCount: required(parseSireRceFieldCount(process.env.SIRE_RCE_FIELD_COUNT)),
+  };
   const keyRing = parseCredentialKeyRing(process.env);
   if (!keyRing.ok) throw new Error(`${keyRing.message} Ejecuta \`npm run doctor\` para revisar la configuración.`);
   if (production && !keyRing.ring) {
@@ -66,6 +72,7 @@ export function createRuntimeFromEnv(processName: string): Runtime {
     },
     { allowSignup, sessionTtlMs: sessionHours * 60 * 60 * 1000 },
     { credentialKeyRing: keyRing.ring },
+    { sireTxt },
   );
   return { persistence, services, production, sunatEnvironment, queue: { inProcess, intervalMs: intervalSeconds * 1000 } };
 }

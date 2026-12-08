@@ -62,11 +62,38 @@ describe('Preliquidación Formulario Virtual 621 (IGV - Renta mensual)', () => {
       const r = calculatePdt621(input());
       expect(r.ventas.documentsCounted).toBe(3);
       expect(r.ventas.documentsExcluded).toBe(2);
-      expect(r.ventas.ventasGravadas).toBe('12000.00');
-      expect(r.ventas.igvVentasGravadas).toBe('2160.00');
-      expect(r.ventas.descuentosNotasCredito).toBe('1000.00');
+      // NC sin fecha del comprobante modificado: se resta en la casilla 100 (mismo mes) y se advierte.
+      expect(r.ventas.ventasGravadas).toBe('11000.00');
+      expect(r.ventas.igvVentasGravadas).toBe('1980.00');
+      expect(r.ventas.notasCreditoMismoPeriodo).toBe('1000.00');
+      expect(r.ventas.descuentosNotasCredito).toBe('0.00');
       expect(r.ventas.ventasNetasGravadas).toBe('11000.00');
       expect(r.ventas.debitoFiscal).toBe('1980.00');
+      expect(r.warnings.join(' ')).toMatch(/sin fecha del comprobante modificado/);
+    });
+
+    it('casilla 100 neta de NC del mismo mes; casilla 102 solo NC sobre ventas de meses anteriores', () => {
+      const r = calculatePdt621(input({
+        sales: [
+          sale({ correlative: 1, taxableBase: '10000.00', igvAmount: '1800.00' }),
+          sale({ cpeType: '07', series: 'FC01', correlative: 1, taxableBase: '1000.00', igvAmount: '180.00', modifiedIssueDate: '2026-03-02' }),
+          sale({ cpeType: '07', series: 'FC01', correlative: 2, taxableBase: '500.00', igvAmount: '90.00', modifiedIssueDate: '2026-01-15' }),
+        ],
+      }));
+      expect(r.casillas['100']).toBe('9000.00');
+      expect(r.casillas['101']).toBe('1620.00');
+      expect(r.casillas['102']).toBe('500.00');
+      expect(r.casillas['103']).toBe('90.00');
+      expect(r.ventas.ventasNetasGravadas).toBe('8500.00');
+      expect(r.ventas.debitoFiscal).toBe('1530.00');
+      expect(r.casillas['301']).toBe('8500.00');
+    });
+
+    it('reporta ventas no gravadas en la casilla 105', () => {
+      const r = calculatePdt621(input({
+        sales: [sale({ exoneratedAmount: '300.00', inaffectedAmount: '200.00' })],
+      }));
+      expect(r.casillas['105']).toBe('500.00');
     });
 
     it('convierte a soles las ventas en dólares con su tipo de cambio', () => {
@@ -161,6 +188,23 @@ describe('Preliquidación Formulario Virtual 621 (IGV - Renta mensual)', () => {
   });
 
   describe('3. Determinación del IGV', () => {
+    it('llena 140 (débito − crédito), 145 (saldo anterior), 184 (140 − 145), 171 y 189', () => {
+      purchase({ correlative: 30, items: [{ description: 'Mercadería', quantity: 1, unitValue: '5000.00', taxDestination: 'GRAVADO_EXCLUSIVO' }] });
+      const r = calculatePdt621(input({ previousIgvCreditBalance: '80.00', igvPerceptions: '20.00' }));
+      expect(r.casillas['140']).toBe('1080.00');
+      expect(r.casillas['145']).toBe('80.00');
+      expect(r.casillas['184']).toBe('1000.00');
+      expect(r.casillas['171']).toBe('20.00');
+      expect(r.casillas['189']).toBe('980.00');
+    });
+
+    it('llena 120 (compras no gravadas) y 173 (prorrata)', () => {
+      purchase({ correlative: 31, items: [{ description: 'Libros', quantity: 1, unitValue: '250.00', taxDestination: 'NO_GRAVADO' }] });
+      const r = calculatePdt621(input());
+      expect(r.casillas['120']).toBe('250.00');
+      expect(r.casillas['173']).toBe('1.0000');
+    });
+
     it('genera saldo a favor cuando el crédito supera al débito', () => {
       purchase({ correlative: 20, items: [{ description: 'Inventario', quantity: 1, unitValue: '20000.00', taxDestination: 'GRAVADO_EXCLUSIVO' }] });
       const r = calculatePdt621(input());
@@ -230,6 +274,49 @@ describe('Preliquidación Formulario Virtual 621 (IGV - Renta mensual)', () => {
       const r = calculatePdt621(input({ regime: 'RG', incomeTaxCoefficient: '0.0250' }));
       expect(r.renta.method).toBe('RG_COEFICIENTE');
       expect(r.renta.rentaAPagar).toBe('275.00');
+    });
+
+    it('llena 312 y 302 (tributo), 303 y 304 (tras saldo) y 307 (a pagar)', () => {
+      const r = calculatePdt621(input({ previousIncomeTaxCreditBalance: '30.00' }));
+      expect(r.casillas['312']).toBe('110.00');
+      expect(r.casillas['302']).toBe('110.00');
+      expect(r.casillas['303']).toBe('30.00');
+      expect(r.casillas['304']).toBe('80.00');
+      expect(r.casillas['307']).toBe('80.00');
+    });
+
+    it('enero a abril: aplica el mayor entre el coeficiente y 1.5%, aunque el coeficiente sea menor', () => {
+      const r = calculatePdt621(input({ regime: 'RG', incomeTaxCoefficient: '0.0080' }));
+      expect(r.renta.method).toBe('RG_TASA');
+      expect(r.renta.tasaAplicada).toBe('0.0150');
+      expect(r.renta.coeficiente).toBe('0.0080');
+      expect(r.renta.rentaAPagar).toBe('165.00');
+    });
+
+    it('enero a abril: el coeficiente del PDT 625 no se aplica y se advierte', () => {
+      const r = calculatePdt621(input({ regime: 'RG', incomeTaxCoefficient: '0.0080', coefficientFromPdt625: true }));
+      expect(r.renta.tasaAplicada).toBe('0.0150');
+      expect(r.warnings.join(' ')).toMatch(/enero a abril/);
+    });
+
+    it('mayo a diciembre: con PDT 625 usa el coeficiente aunque sea menor a 1.5%', () => {
+      const may = (over: Partial<Pdt621Input>) => input({
+        period: '2026-05',
+        sales: [sale({ issueDate: '2026-05-10', taxableBase: '10000.00', igvAmount: '1800.00' })],
+        purchases: [],
+        ...over,
+      });
+      const conPdt625 = calculatePdt621(may({ regime: 'RG', incomeTaxCoefficient: '0.0080', coefficientFromPdt625: true }));
+      expect(conPdt625.renta.method).toBe('RG_COEFICIENTE');
+      expect(conPdt625.renta.rentaAPagar).toBe('80.00');
+      const sinPdt625 = calculatePdt621(may({ regime: 'RG', incomeTaxCoefficient: '0.0080' }));
+      expect(sinPdt625.renta.rentaAPagar).toBe('150.00');
+    });
+
+    it('RMT sobre 300 UIT: también aplica el mayor entre coeficiente y 1.5%', () => {
+      const r = calculatePdt621(input({ accumulatedNetRevenueBeforePeriod: '1700000.00', incomeTaxCoefficient: '0.0100' }));
+      expect(r.renta.method).toBe('RMT_TASA');
+      expect(r.renta.rentaAPagar).toBe('165.00');
     });
 
     it('NRUS: rechaza la preliquidación porque no presenta el Formulario 621', () => {

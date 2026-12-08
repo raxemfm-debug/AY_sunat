@@ -233,3 +233,92 @@ Tipos: `SEND_CPE`, `SEND_BATCH`, `POLL_BATCH`. Estados: `PENDING`, `RUNNING`, `D
 Si un trabajador se cae a mitad de un envío, su reserva vence a los 5 minutos y otro retoma el trabajo. Los trabajos `DONE` se borran a los 30 días.
 
 > Qué códigos se reintentan es criterio nuestro a partir del catálogo de errores de SUNAT: ajústalo con lo que veas en homologación. Si SUNAT recibió un comprobante pero la respuesta se perdió, el reenvío puede devolver un código de "ya registrado" (p. ej. 1033); la cola lo marca `FAILED` para revisarlo, y la consulta de CDR por número (getStatusCdr) queda para el punto de homologación.
+
+## Reportes y descargas
+
+Todos los reportes son por período (`period=AAAA-MM`) y por empresa. Cada ruta pide el mismo permiso de lectura que el dato que muestra; un comprobante o lote de otra empresa responde 404 (`CPE_NOT_FOUND`, `BATCH_NOT_FOUND`).
+
+### Registros y preliquidación
+
+| Método | Ruta | Permiso | Formatos (`format=`) |
+|---|---|---|---|
+| GET | `/api/companies/:id/reports/sales?period=` | `cpe:read` | `json` (por defecto), `csv`, `rvie` (ZIP con el TXT) |
+| GET | `/api/companies/:id/reports/purchases?period=` | `purchases:read` | `json`, `csv`, `rce` (ZIP con el TXT) |
+| GET | `/api/companies/:id/reports/pdt621?period=` | `accounting:read` | `json`, `csv` (casillas) |
+| GET | `/api/companies/:id/reports/journal?period=` | `accounting:read` | CSV del Libro Diario |
+| GET | `/api/companies/:id/reports/general-ledger?period=` | `accounting:read` | CSV del Libro Mayor |
+| GET | `/api/companies/:id/reports/trial-balance?period=` | `accounting:read` | CSV del Balance de Comprobación, con fila de totales |
+| GET | `/api/companies/:id/reports/dashboard?period=` | `company:read` | JSON; cada sección trae `available: false` si el rol no puede verla |
+
+Reglas del registro de ventas:
+- No entran `BORRADOR`, `CALCULADO` ni `RECHAZADO`.
+- `FIRMADO_XML` y `ENVIADO_SUNAT` entran, con aviso de que aún no tienen respuesta de SUNAT.
+- `DE_BAJA` aparece con importes en cero en el RVIE (el reemplazo de propuesta no tiene columna de estado).
+- Las notas de crédito restan (importes negativos) y traen la fecha del comprobante que modifican.
+- Los totales van en soles; una venta o compra en dólares sin tipo de cambio se suma sin convertir y genera aviso.
+- En compras, las marcadas `EXCLUIDO` se listan pero no suman ni van al RCE; las que no dan derecho a crédito van a la columna "sin crédito".
+
+#### TXT de SIRE (reemplazo de propuesta)
+
+Siguen las plantillas oficiales "Estructura del Reemplazo" de SUNAT:
+
+| | RVIE (Anexo 3) | RCE (Anexo 11) |
+|---|---|---|
+| Campos | 33 | 37 de datos; 38 a 41 vacíos (los completa SUNAT) |
+| CAR | Campo 4 vacío | Campo 4 y CAR original (37) vacíos |
+| Notas de crédito | En negativo. Del mismo mes: campos 15 y 17; de un mes anterior: 16 y 18 | En negativo, con el comprobante modificado en 28 a 32 |
+| Tipo de cambio | 3 decimales | 3 decimales |
+
+Sin comprobantes, el nombre del archivo lleva los indicadores de operaciones y de contenido en `0`.
+
+Dos ajustes quedan abiertos hasta probarlos en SIRE con una propuesta real:
+
+| Ajuste | Variable (por defecto) | Por descarga |
+|---|---|---|
+| Palote al final de la línea | `SIRE_TXT_TRAILING_SEPARATOR=false` | `&trailingSeparator=true` |
+| Campos del RCE | `SIRE_RCE_FIELD_COUNT=41` | `&rceFields=37` |
+
+`npm run doctor` muestra el formato activo. Valores distintos responden `400 INVALID_INPUT`.
+
+#### Preliquidación 621
+
+Toma lo emitido y lo comprado en el sistema. Si no envías `accumulatedNetRevenueBeforePeriod`, suma los ingresos de enero al mes anterior desde los comprobantes del sistema (`accumulatedSource: "CALCULADO"`). Parámetros opcionales: `previousIgvCreditBalance`, `previousIncomeTaxCreditBalance`, `igvPerceptions`, `igvRetentions` (importes), `incomeTaxCoefficient`, `prorrataCoefficient` (0 a 1) y `coefficientFromPdt625` (`true`/`false`). El Nuevo RUS responde `PDT621_NOT_APPLICABLE`.
+
+Casillas que llena (según la ayuda oficial del Formulario Virtual 621):
+
+- **100/101:** ventas gravadas e IGV, ya netas de las notas de crédito del mismo mes.
+- **102/103:** solo notas de crédito sobre ventas de meses anteriores (se ubica cada nota por la fecha del comprobante que modifica).
+- **105** ventas no gravadas, **106** exportaciones, **107/108** y **110/111** compras gravadas, **120** compras no gravadas, **173** prorrata.
+- **140** impuesto resultante, **145** saldo a favor anterior, **184** tributo tras el saldo, **171** percepciones, **189** IGV a pagar.
+- **301** ingresos netos, **312/302** pago a cuenta, **303** saldo a favor, **304** = 302 − 303, **307** a pagar.
+
+Pago a cuenta (RG y RMT sobre 300 UIT): de enero a abril, el mayor entre el coeficiente y 1.5%. De mayo a diciembre, con `coefficientFromPdt625=true` se usa el coeficiente aunque sea menor; sin él, también el mayor de ambos. RER: 1.5% de los ingresos netos.
+
+El `igvEstimate` del resumen del período usa el mismo cálculo (con prorrata) y devuelve las casillas 140 y 184, sin saldos ni percepciones informados.
+
+> Es una **preliquidación**: revisa saldos, percepciones, retenciones y coeficientes con tu contador antes de presentar. El formato de los TXT se confirma recién al cargarlos en SIRE.
+
+CSV: UTF-8 con BOM, separador coma y fin de línea CRLF (abre directo en Excel). Los textos que empiezan con `=`, `+`, `-` o `@` se anteponen con `'` para que Excel no los ejecute como fórmula.
+
+### Archivos
+
+| Método | Ruta | Permiso |
+|---|---|---|
+| GET | `/api/companies/:id/cpe/:cpeId/files/:kind` | `cpe:read` |
+| GET | `/api/companies/:id/sunat/batches/:batchId/files/:kind` | `cpe:read` |
+| GET | `/api/companies/:id/reports/cpe-archive?period=&include=xml,cdr,pdf` | `cpe:read` |
+
+- `kind` de comprobante: `xml` (firmado), `zip` (como se envía a SUNAT), `cdr`, `pdf` (A4), `ticket` (80 mm). PDF y ticket aceptan `?inline=true` para verlos en el navegador.
+- `kind` de lote (resumen diario o baja): `xml`, `cdr`.
+- Nombres: `{RUC}-{tipo}-{serie}-{correlativo}.xml`; la constancia lleva el prefijo `R-`.
+- El PDF se vuelve a generar con los datos guardados y el hash del XML firmado, así que el QR coincide con el original.
+- El ZIP del período (`include` por defecto `xml,cdr`) trae carpetas `xml/`, `cdr/`, `pdf/` y un `indice.csv` con lo que se incluyó o faltó. Máximo 2.000 comprobantes, o 300 si incluye PDF (`ARCHIVE_TOO_LARGE`).
+
+| Código | HTTP | Cuándo |
+|---|---|---|
+| `CPE_XML_MISSING` | 422 | Comprobante emitido antes de que se guardara el XML firmado |
+| `CDR_NOT_AVAILABLE` | 404 | SUNAT aún no entregó la constancia |
+| `CPE_NOT_SIGNED` | 409 | Sin firma: no tiene representación impresa |
+| `ARCHIVE_TOO_LARGE` | 422 | El período supera el máximo por descarga |
+
+Las descargas van con `cache-control: private, no-store`, `x-content-type-options: nosniff` y una política de contenido que impide ejecutar scripts si el archivo se abre en el navegador.

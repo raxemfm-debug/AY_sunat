@@ -42,6 +42,7 @@ interface PurchaseRow extends SupplierRow {
   payment_method: PurchaseDocumentRecord['paymentMethod'];
   is_bancarizado: boolean;
   detraction: DetractionData | null;
+  modified_document: PurchaseDocumentRecord['modifiedDocument'] | null;
   can_use_fiscal_credit: boolean;
   fiscal_credit_restriction_reason: string | null;
   base_gravada_exclusiva: string;
@@ -79,7 +80,7 @@ const money = (value: string) => new Decimal(value).toFixed(2);
 
 const PURCHASE_SELECT = `SELECT d.id, d.company_ruc, d.car, d.accounting_period, d.doc_type AS purchase_doc_type,
     d.series, d.correlative, d.full_number, d.issue_date::text AS issue_date, d.due_date::text AS due_date,
-    d.currency, d.exchange_rate::text AS exchange_rate, d.payment_method, d.is_bancarizado, d.detraction,
+    d.currency, d.exchange_rate::text AS exchange_rate, d.payment_method, d.is_bancarizado, d.detraction, d.modified_document,
     d.can_use_fiscal_credit, d.fiscal_credit_restriction_reason,
     d.base_gravada_exclusiva::text AS base_gravada_exclusiva, d.igv_gravado_exclusivo::text AS igv_gravado_exclusivo,
     d.base_gravada_comun::text AS base_gravada_comun, d.igv_gravado_comun::text AS igv_gravado_comun,
@@ -146,6 +147,7 @@ function mapPurchase(row: PurchaseRow, items: PurchaseCalculatedItem[]): Purchas
     paymentMethod: row.payment_method,
     isBancarizado: row.is_bancarizado,
     detraction: optional(row.detraction),
+    modifiedDocument: optional(row.modified_document),
     canUseFiscalCredit: row.can_use_fiscal_credit,
     fiscalCreditRestrictionReason: optional(row.fiscal_credit_restriction_reason),
     totals: {
@@ -199,9 +201,9 @@ export class PostgresPurchaseRepository implements IPurchaseRepository {
               can_use_fiscal_credit, fiscal_credit_restriction_reason, base_gravada_exclusiva,
               igv_gravado_exclusivo, base_gravada_comun, igv_gravado_comun, base_gravada_sin_credito,
               igv_gravado_sin_credito, adquisiciones_no_gravadas, isc, icbper, otros_cargos,
-              total_adquisicion, total_credito_fiscal, sire_status, created_at)
+              total_adquisicion, total_credito_fiscal, sire_status, created_at, modified_document)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-              $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34)`,
+              $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)`,
           [
             id,
             record.companyRuc,
@@ -237,6 +239,7 @@ export class PostgresPurchaseRepository implements IPurchaseRepository {
             t.totalCreditoFiscal,
             record.sireStatus,
             record.createdAt,
+            record.modifiedDocument ? JSON.stringify(record.modifiedDocument) : null,
           ],
         );
         for (const [index, item] of record.items.entries()) {

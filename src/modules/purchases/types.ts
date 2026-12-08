@@ -89,8 +89,18 @@ export interface PurchaseDocumentInput {
     series: string;
     correlative: number | string;
     issueDate: string;
+    /** Código de la DAM o DSI (campo 31 del RCE), si el modificado es una importación. */
+    damCode?: string;
   };
   items: PurchaseItemInput[];
+}
+
+export interface PurchaseModifiedDocument {
+  docType: "01" | "03" | "50";
+  series: string;
+  correlative: string;
+  issueDate: string;
+  damCode?: string;
 }
 
 export interface PurchaseTotals {
@@ -125,6 +135,8 @@ export interface PurchaseDocumentRecord {
   paymentMethod: "CONTADO" | "CREDITO";
   isBancarizado: boolean;
   detraction?: DetractionData;
+  /** Comprobante que modifica una nota de crédito o débito (campos 28 a 32 del RCE). */
+  modifiedDocument?: PurchaseModifiedDocument;
   canUseFiscalCredit: boolean;
   fiscalCreditRestrictionReason?: string;
   totals: PurchaseTotals;

@@ -131,7 +131,7 @@ describe("Módulo SIRE: Sistema Integrado de Registros Electrónicos (RVIE / RCE
   });
 
   describe("4. RCE (Registro de Compras Electrónico)", () => {
-    it("genera el libro RCE a partir de las compras registradas con 42 campos reglamentarios", async () => {
+    it("genera el libro RCE con los 37 campos del Anexo 11 y los campos 38 a 41 vacíos", async () => {
       purchaseService.registerPurchase({
         companyRuc: "10445533811",
         supplier: {
@@ -168,12 +168,15 @@ describe("Módulo SIRE: Sistema Integrado de Registros Electrónicos (RVIE / RCE
 
       const line = result.txtContent.trim().split("\r\n")[0];
       const fields = line.split("|");
-      // Debe contener al menos 42 campos reglamentarios
-      expect(fields.length).toBeGreaterThanOrEqual(42);
+      // Por defecto: 41 campos (37 de datos + 38 a 41 vacíos) y sin palote final.
+      expect(fields).toHaveLength(41);
       expect(fields[0]).toBe("10445533811");
-      expect(fields[3]).toBe("2012345678601F0010000000890"); // CAR
-      expect(fields[14]).toBe("5000.00"); // Base gravada exclusiva
-      expect(fields[15]).toBe("900.00"); // IGV exclusivo
+      expect(fields[3]).toBe(""); // CAR: vacío en el reemplazo
+      expect(fields[14]).toBe("5000.00"); // Base gravada DG
+      expect(fields[15]).toBe("900.00"); // IGV DG
+      expect(fields[36]).toBe(""); // CAR original
+      expect(fields.slice(37)).toEqual(["", "", "", ""]);
+      expect(result.txtOptions).toEqual({ trailingSeparator: false, rceFieldCount: 41 });
     });
   });
 

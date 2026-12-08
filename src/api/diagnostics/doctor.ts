@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import pg from "pg";
-import { MAX_SESSION_TTL_HOURS, parseFlag, parsePort, parseQueueIntervalSeconds, parseQueueMaxAttempts, parseSessionTtlHours } from "../config.js";
+import { MAX_SESSION_TTL_HOURS, parseFlag, parsePort, parseQueueIntervalSeconds, parseQueueMaxAttempts, parseSessionTtlHours, parseSireRceFieldCount, parseSireTrailingSeparator } from "../config.js";
 import { parseCredentialKeyRing } from "../../modules/credentials/key-config.js";
 
 export type CheckStatus = "ok" | "warn" | "error" | "info";
@@ -156,6 +156,7 @@ function checkConfiguration(env: NodeJS.ProcessEnv, results: CheckResult[]): voi
 
   checkCredentialKey(env, production, results);
   checkQueueConfiguration(env, results);
+  checkSireTxtConfiguration(env, results);
 
   if (env.API_BEARER_TOKEN) {
     results.push({ section: "Usuarios y sesiones", status: "warn", title: "API_BEARER_TOKEN ya no se usa.", detail: "La API exige inicio de sesión por usuario.", fix: ["Borra la línea API_BEARER_TOKEN del .env."] });
@@ -400,6 +401,20 @@ function checkCredentialKey(env: NodeJS.ProcessEnv, production: boolean, results
     title: `Clave maestra de credenciales configurada (ID ${config.ring.activeKeyId}).`,
     detail: previous.length ? `Claves anteriores solo para descifrar: ${previous.join(", ")}.` : undefined,
   });
+}
+
+function checkSireTxtConfiguration(env: NodeJS.ProcessEnv, results: CheckResult[]): void {
+  const section = "Configuración" as const;
+  const trailing = parseSireTrailingSeparator(env.SIRE_TXT_TRAILING_SEPARATOR);
+  const fields = parseSireRceFieldCount(env.SIRE_RCE_FIELD_COUNT);
+  if (!trailing.ok) results.push({ section, status: "error", title: trailing.message, detail: "La API no arranca con este valor.", fix: ["Usa `SIRE_TXT_TRAILING_SEPARATOR=false` (por defecto) o `true`."] });
+  if (!fields.ok) results.push({ section, status: "error", title: fields.message, detail: "La API no arranca con este valor.", fix: ["Usa `SIRE_RCE_FIELD_COUNT=41` (por defecto, con los campos 38 a 41 vacíos) o `37`."] });
+  if (trailing.ok && fields.ok) {
+    results.push({
+      section, status: "ok",
+      title: `TXT de SIRE: ${trailing.value ? "con" : "sin"} palote final; RCE con ${fields.value} campos.`,
+    });
+  }
 }
 
 function checkQueueConfiguration(env: NodeJS.ProcessEnv, results: CheckResult[]): void {

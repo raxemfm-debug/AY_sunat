@@ -3,6 +3,8 @@
  * Normativa: R.S. N° 112-2021/SUNAT, R.S. N° 040-2022/SUNAT y modificatorias
  */
 
+import type { SireTxtOptions } from "./txt-format.js";
+
 export type SireBookCode = "140400" | "080400"; // 140400: RVIE, 080400: RCE
 
 export interface SireFileNameParams {
@@ -60,8 +62,12 @@ export interface SireRvieLineData {
   modifiedCpeType?: string;
   modifiedSeries?: string;
   modifiedCorrelative?: string;
+  /** Campo 33: ID del proyecto de operadores de atribución (sociedades irregulares, consorcios, etc.). */
+  projectId?: string;
+  /** @deprecated No forma parte del reemplazo de propuesta (Anexo 3). Se ignora. */
   cancellationIndicator?: string;
-  statusCode?: string; // "1": Válido, "2": Anulado
+  /** "2": anulado o de baja → se anota con importes en 0.00. No se escribe como columna. */
+  statusCode?: string;
 }
 
 export interface SireRceLineData {
@@ -96,12 +102,26 @@ export interface SireRceLineData {
   modifiedCpeType?: string;
   modifiedSeries?: string;
   modifiedCorrelative?: string;
+  /** Campo 31: código de la DAM o DSI del comprobante modificado. */
+  modifiedDamCode?: string;
+  /** Campo 34: ID del proyecto de operadores o partícipes. */
+  projectId?: string;
+  /** Campo 35: porcentaje de participación (hasta 2 enteros y 2 decimales). */
+  participationPercentage?: string;
+  /** Campo 36: impuesto a la venta del arroz pilado / IMB (Ley 31053). */
+  imbAmount?: string;
+  /** @deprecated No forma parte del Anexo 11. Se ignora en el TXT. */
   detractionDepositDate?: string;
+  /** @deprecated No forma parte del Anexo 11. Se ignora en el TXT. */
   detractionProofNumber?: string;
+  /** @deprecated No forma parte del Anexo 11. Se ignora en el TXT. */
   retentionIndicator?: string;
-  classificationCode?: string; // "1" a "5"
-  bancarizadoIndicator?: string; // "1": Sí, "0": No
-  statusCode?: string; // "1": En el período, "0": Anulado
+  /** Campo 33: clasificación de bienes y servicios ("1" a "5"); vacío si no aplica. */
+  classificationCode?: string;
+  /** @deprecated No forma parte del Anexo 11. Se ignora en el TXT. */
+  bancarizadoIndicator?: string;
+  /** @deprecated No forma parte del Anexo 11. Se ignora en el TXT. */
+  statusCode?: string;
 }
 
 export interface SireExportResult {
@@ -116,6 +136,10 @@ export interface SireExportResult {
   totalTaxableBase: string;
   totalIgv: string;
   totalAmount: string;
+  /** Opciones de escritura con que se generó el TXT. */
+  txtOptions?: SireTxtOptions;
+  /** Datos faltantes que SIRE podría observar (tipo de cambio, comprobante modificado, etc.). */
+  warnings?: string[];
 }
 
 export interface SireSettlementIntegrationPayload {

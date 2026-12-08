@@ -251,6 +251,15 @@ export class PurchaseService {
       paymentMethod: input.paymentMethod,
       isBancarizado,
       detraction: input.detraction,
+      modifiedDocument: input.modifiedDocument
+        ? {
+            docType: input.modifiedDocument.docType,
+            series: input.modifiedDocument.series.trim().toUpperCase(),
+            correlative: String(input.modifiedDocument.correlative),
+            issueDate: input.modifiedDocument.issueDate,
+            damCode: input.modifiedDocument.damCode,
+          }
+        : undefined,
       canUseFiscalCredit,
       fiscalCreditRestrictionReason: restrictionReason,
       totals,
