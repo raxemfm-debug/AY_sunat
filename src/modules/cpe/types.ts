@@ -5,6 +5,7 @@ import {
   ClientProfile,
   ItemCalculationInput,
   CreditNoteSpecificData,
+  CreditInstallment,
 } from "../../core/tax-engine/types.js";
 import { CompanyBranding } from "../printing/types.js";
 import { CertificateData } from "../signing/types.js";
@@ -66,6 +67,8 @@ export interface EmitCpeRequest {
   client: ClientProfile;
   items: ItemCalculationInput[];
   paymentMethod: "CONTADO" | "CREDITO";
+  /** Cuotas: obligatorias en facturas al crédito. */
+  installments?: CreditInstallment[];
   issueDate?: string; // YYYY-MM-DD (default: fecha actual UTC-5 Lima)
   issueTime?: string; // HH:mm:ss
   currency?: CurrencyCode; // default: "PEN"

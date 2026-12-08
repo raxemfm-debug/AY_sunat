@@ -1,3 +1,4 @@
+import { Decimal } from "decimal.js";
 import type {
   CalculatedItem,
   CpeDocumentCalculationResult,
@@ -91,6 +92,12 @@ function signatureDeclaration(companyRuc: string, signatureId: string): string {
   </cac:Signature>`;
 }
 
+/** Código de establecimiento anexo: 4 dígitos; "0000" (domicilio fiscal) si falta o es inválido. */
+export function establishmentCode(value: string | undefined): string {
+  const code = value?.trim() ?? '';
+  return /^\d{4}$/.test(code) ? code : '0000';
+}
+
 function supplierParty(input: CpeDocumentInput): string {
   const c = input.company;
   return `  <cac:AccountingSupplierParty><cac:Party>
@@ -98,7 +105,7 @@ function supplierParty(input: CpeDocumentInput): string {
     <cac:PartyName>${tag('cbc:Name', c.tradeName || c.legalName)}</cac:PartyName>
     <cac:PartyLegalEntity>${tag('cbc:RegistrationName', c.legalName)}
       <cac:RegistrationAddress>
-        ${tag('cbc:ID', c.address.ubigeo)}${tag('cbc:CityName', c.address.province)}${tag('cbc:CountrySubentity', c.address.department)}${tag('cbc:District', c.address.district)}
+        ${tag('cbc:ID', c.address.ubigeo)}${tag('cbc:AddressTypeCode', establishmentCode(c.address.establishmentCode), ' listAgencyName="PE:SUNAT" listName="Establecimientos anexos"')}${tag('cbc:CityName', c.address.province)}${tag('cbc:CountrySubentity', c.address.department)}${tag('cbc:District', c.address.district)}
         <cac:AddressLine>${tag('cbc:Line', c.address.addressLine)}</cac:AddressLine>
         <cac:Country>${tag('cbc:IdentificationCode', 'PE', ' listID="ISO 3166-1" listAgencyName="United Nations Economic Commission for Europe"')}</cac:Country>
       </cac:RegistrationAddress>
@@ -206,8 +213,26 @@ export function generateUblXml(
 
   const profileId = options.profileId ?? '0101';
   const lines = result.items.map((item, i) => invoiceLine(item, i + 1, currency)).join('\n');
-  const payment = `  <cac:PaymentTerms>${tag('cbc:ID', 'FormaPago')}${tag('cbc:PaymentMeansID', input.paymentMethod === 'CONTADO' ? 'Contado' : 'Credito')}</cac:PaymentTerms>`;
+  const payment = paymentTerms(input, result, currency);
   return `${prefix}<Invoice ${UBL_NAMESPACES.invoice}>\n${placeholderSignature(signatureId)}\n${commonMetadata(input, result, profileId)}\n${signatureDeclaration(input.company.ruc, signatureId)}\n${supplierParty(input)}\n${customerParty(input)}\n${payment}\n${taxTotal(result)}\n${legalMonetaryTotal(result)}\n${lines}\n</Invoice>`;
+}
+
+/**
+ * Forma de pago. Al crédito SUNAT exige el monto neto pendiente y al menos una cuota
+ * (Cuota001, Cuota002...) con importe y vencimiento; si faltan, rechaza con el error 3249.
+ */
+function paymentTerms(input: CpeDocumentInput, result: CpeDocumentCalculationResult, currency: string): string {
+  if (input.paymentMethod === 'CONTADO') {
+    return `  <cac:PaymentTerms>${tag('cbc:ID', 'FormaPago')}${tag('cbc:PaymentMeansID', 'Contado')}</cac:PaymentTerms>`;
+  }
+  const cur = ` currencyID="${escapeXml(currency)}"`;
+  const installments = input.installments ?? [];
+  const header = `  <cac:PaymentTerms>${tag('cbc:ID', 'FormaPago')}${tag('cbc:PaymentMeansID', 'Credito')}${tag('cbc:Amount', amount(result.totals.totalPagar), cur)}</cac:PaymentTerms>`;
+  const cuotas = installments.map((cuota, index) => {
+    const id = `Cuota${String(index + 1).padStart(3, '0')}`;
+    return `  <cac:PaymentTerms>${tag('cbc:ID', 'FormaPago')}${tag('cbc:PaymentMeansID', id)}${tag('cbc:Amount', amount(new Decimal(cuota.amount).toFixed(2)), cur)}${tag('cbc:PaymentDueDate', cuota.dueDate)}</cac:PaymentTerms>`;
+  });
+  return [header, ...cuotas].join('\n');
 }
 
 function generateCreditNote(

@@ -35,6 +35,8 @@ export interface SummaryLineInput {
   inafectas: string;
   gratuitas: string;
   igv: string;
+  /** Tasa del IGV en porcentaje (SUNAT la exige: error 2992 si falta). Por defecto "18.00". */
+  igvPercent?: string;
   /** Solo notas de crédito: documento que modifica. */
   reference?: { documentType: '03'; fullNumber: string };
 }

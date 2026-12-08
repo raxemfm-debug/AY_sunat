@@ -59,6 +59,17 @@ function parseItem(item: JsonObject): ItemCalculationInput {
   };
 }
 
+const MAX_INSTALLMENTS = 60;
+
+function parseInstallments(body: JsonObject): EmitCpeRequest["installments"] {
+  if (body.installments === undefined) return undefined;
+  return requiredObjectArray(body, "installments", MAX_INSTALLMENTS).map((cuota, index) => {
+    const dueDate = optionalDate(cuota, "dueDate");
+    if (!dueDate) throw new ApiError(400, "INVALID_INPUT", `installments[${index}].dueDate es obligatorio (YYYY-MM-DD).`);
+    return { amount: requiredAmount(cuota, "amount"), dueDate };
+  });
+}
+
 function parseCreditNote(body: JsonObject): CreditNoteSpecificData {
   const correlative = body.modifiedDocCorrelative;
   if (!Number.isSafeInteger(correlative) || Number(correlative) < 1) {
@@ -97,6 +108,7 @@ export function parseEmitRequest(companyId: string, body: JsonObject): EmitCpeRe
     },
     items: requiredObjectArray(body, "items", MAX_ITEMS).map(parseItem),
     paymentMethod: requiredEnum(body, "paymentMethod", ["CONTADO", "CREDITO"] as const),
+    installments: parseInstallments(body),
     issueDate: optionalDate(body, "issueDate"),
     issueTime,
     currency: optionalEnum(body, "currency", ["PEN", "USD"] as const),

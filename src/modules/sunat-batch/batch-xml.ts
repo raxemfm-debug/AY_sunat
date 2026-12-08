@@ -114,9 +114,11 @@ function summaryLine(line: SummaryLineInput, index: number): string {
     }
   }
   const igv = money(line.igv, 'IGV');
+  const percent = money(line.igvPercent ?? '18.00', 'igvPercent');
   parts.push(
     `<cac:TaxTotal><cbc:TaxAmount${cur}>${igv}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount${cur}>${igv}</cbc:TaxAmount>`,
-    '<cac:TaxCategory><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory>',
+    // Tasa del tributo: sin cbc:Percent SUNAT rechaza el resumen con el error 2992.
+    `<cac:TaxCategory><cbc:Percent>${percent}</cbc:Percent><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory>`,
     '</cac:TaxSubtotal></cac:TaxTotal>',
     '</sac:SummaryDocumentsLine>',
   );

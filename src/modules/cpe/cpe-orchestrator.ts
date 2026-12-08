@@ -200,6 +200,7 @@ export class CpeEmissionOrchestrator {
       currency: request.currency || "PEN",
       exchangeRate: request.exchangeRate,
       paymentMethod: request.paymentMethod,
+      installments: request.installments,
       globalDiscountAmount: request.globalDiscountAmount,
       items: request.items,
       creditNoteInfo: request.creditNoteInfo,

@@ -13,6 +13,7 @@
     "worker": "node --env-file=.env --import tsx src/api/worker-main.ts",
     "worker:start": "node --env-file=.env dist/api/worker-main.js",
     "doctor": "node --import tsx src/api/cli/doctor.ts",
+    "sunat:beta": "node --env-file-if-exists=.env --import tsx src/api/cli/sunat-beta.ts",
     "test:db": "vitest run src/database src/api src/modules/auth",
     "user:create": "node --env-file=.env --import tsx src/api/cli/create-user.ts",
     "credentials:keygen": "node --import tsx src/api/cli/credentials-keygen.ts",

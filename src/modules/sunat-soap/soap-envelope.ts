@@ -2,7 +2,8 @@ import type { SoapFaultDetail, SunatCredentials } from './types.js';
 
 export const SUNAT_ENDPOINTS = {
   beta: 'https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService',
-  production: 'https://e-facturacion.sunat.gob.pe/ol-ti-itcpfegem/billService',
+  // Rutas publicadas por SUNAT: https://orientacion.sunat.gob.pe/01-servicios-web-disponibles
+  production: 'https://e-factura.sunat.gob.pe/ol-ti-itcpfegem/billService',
 } as const;
 
 /**
@@ -118,6 +119,17 @@ export function extractApplicationResponse(soapXml: string): string | null {
   return match[1].replace(/\s+/g, '');
 }
 
+/** Decodifica entidades XML (&#243;, &amp;, ...) que SUNAT deja en los mensajes de error. */
+export function decodeXmlEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (match, entity: string) => {
+    if (entity[0] === '#') {
+      const code = entity[1] === 'x' || entity[1] === 'X' ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[entity] ?? match;
+  });
+}
+
 /**
  * Detecta y parsea un SOAP Fault en la respuesta XML devuelta por SUNAT.
  */
@@ -131,8 +143,8 @@ export function parseSoapFault(soapXml: string): SoapFaultDetail | null {
   if (!faultCodeMatch && !faultStringMatch) return null;
 
   const faultCode = faultCodeMatch ? faultCodeMatch[1].trim() : 'UnknownFault';
-  const faultString = faultStringMatch ? faultStringMatch[1].trim() : 'Error en el servicio SOAP de SUNAT';
-  const detail = detailMatch ? detailMatch[1].trim() : undefined;
+  const faultString = faultStringMatch ? decodeXmlEntities(faultStringMatch[1].trim()) : 'Error en el servicio SOAP de SUNAT';
+  const detail = detailMatch ? decodeXmlEntities(detailMatch[1].trim()) : undefined;
 
   const codeMatch = faultCode.match(/\.(\d+)$/) || faultString.match(/^(\d{4})\s*-/);
   const sunatErrorCode = codeMatch ? codeMatch[1] : undefined;

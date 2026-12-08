@@ -13,3 +13,6 @@ coverage/
 *.p12
 *.key
 certs/
+
+# Salida de npm run sunat:beta (XML firmados, CDR e informes de prueba)
+homologation-output/
