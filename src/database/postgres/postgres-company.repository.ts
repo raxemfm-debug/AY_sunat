@@ -1,5 +1,5 @@
 import type { Pool, QueryResultRow } from 'pg';
-import { validateRuc } from '../../core/tax-engine/validators.js';
+import { normalizeEstablishmentCode, validateRuc } from '../../core/tax-engine/validators.js';
 import { getTaxRegimeConfig } from '../../core/tax-engine/tax-config.js';
 import type { TaxRegimeCode } from '../../core/tax-engine/types.js';
 import type { ICompanyRepository } from '../repositories/company.repository.js';
@@ -23,6 +23,7 @@ interface CompanyRow extends QueryResultRow {
   province: string;
   district: string;
   address_line: string;
+  establishment_code: string;
   is_active: boolean;
   is_habido: boolean;
   sol_user_encrypted: string | null;
@@ -44,7 +45,7 @@ interface SeriesRow extends QueryResultRow {
 }
 
 const COMPANY_COLUMNS = `id::text AS id, ruc, legal_name, trade_name, tax_regime, ubigeo, department,
-  province, district, address_line, is_active, is_habido, sol_user_encrypted, sol_pass_encrypted,
+  province, district, address_line, establishment_code, is_active, is_habido, sol_user_encrypted, sol_pass_encrypted,
   cert_alias, ${isoTimestamp('created_at')} AS created_at, ${isoTimestamp('updated_at')} AS updated_at`;
 
 const SERIES_COLUMNS = `id::text AS id, company_id::text AS company_id, cpe_type, series,
@@ -60,6 +61,7 @@ const UPDATABLE_COLUMNS: Record<keyof UpdateCompanyDto, string> = {
   province: 'province',
   district: 'district',
   addressLine: 'address_line',
+  establishmentCode: 'establishment_code',
   isActive: 'is_active',
   isHabido: 'is_habido',
   solUserEncrypted: 'sol_user_encrypted',
@@ -79,6 +81,7 @@ function mapCompany(row: CompanyRow): CompanyEntity {
     province: row.province,
     district: row.district,
     addressLine: row.address_line,
+    establishmentCode: row.establishment_code,
     isActive: row.is_active,
     isHabido: row.is_habido,
     solUserEncrypted: optional(row.sol_user_encrypted),
@@ -124,13 +127,14 @@ export class PostgresCompanyRepository implements ICompanyRepository {
       throw new Error(`RUC inválido: ${rucErrors.join(', ')}`);
     }
     getTaxRegimeConfig(dto.taxRegime);
+    const establishment = normalizeEstablishmentCode(dto.establishmentCode);
 
     try {
       return await withTransaction(this.pool, async (client) => {
         const result = await client.query<CompanyRow>(
           `INSERT INTO companies (ruc, legal_name, trade_name, tax_regime, ubigeo, department, province,
-              district, address_line, sol_user_encrypted, sol_pass_encrypted, cert_alias)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+              district, address_line, sol_user_encrypted, sol_pass_encrypted, cert_alias, establishment_code)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
            RETURNING ${COMPANY_COLUMNS}`,
           [
             dto.ruc,
@@ -145,6 +149,7 @@ export class PostgresCompanyRepository implements ICompanyRepository {
             dto.solUserEncrypted ?? null,
             dto.solPassEncrypted ?? null,
             dto.certAlias ?? null,
+            establishment,
           ],
         );
         const company = mapCompany(result.rows[0]);
@@ -175,6 +180,9 @@ export class PostgresCompanyRepository implements ICompanyRepository {
   async update(id: string, updates: UpdateCompanyDto): Promise<CompanyEntity> {
     if (updates.taxRegime) {
       getTaxRegimeConfig(updates.taxRegime);
+    }
+    if (updates.establishmentCode !== undefined) {
+      updates = { ...updates, establishmentCode: normalizeEstablishmentCode(updates.establishmentCode) };
     }
     const assignments: string[] = [];
     const params: unknown[] = [];

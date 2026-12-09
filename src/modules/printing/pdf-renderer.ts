@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { paymentMethodLabel, printableInstallmentLabel } from './credit-terms.js';
 import QRCode from 'qrcode';
 import type { PrintableCpe, PrintFormat, PrintOptions, SanitizedBranding } from './types.js';
 import {
@@ -23,6 +24,12 @@ const PAGE_WIDTH = 595.28;
 const A4_LEFT = 38;
 const A4_RIGHT = 38;
 const A4_CONTENT = PAGE_WIDTH - A4_LEFT - A4_RIGHT;
+
+
+/** "SON: ..." una sola vez: el importe en letras ya puede venir con el prefijo. */
+function amountInWordsLine(words: string): string {
+  return `SON: ${words.replace(/^\s*SON:\s*/i, '')}`;
+}
 
 export class CpePrintService {
   async render(cpe: PrintableCpe, format: PrintFormat, options?: PrintOptions): Promise<Buffer> {
@@ -64,8 +71,14 @@ export class CpePrintService {
         y += 14;
         y = this.drawA4Items(doc, cpe, primaryColor, y);
         y = this.ensureSpace(doc, y, 145);
-        this.drawA4Totals(doc, cpe, primaryColor, y);
-        y += 105;
+        y = this.drawA4Totals(doc, cpe, primaryColor, y) + 16;
+
+        // Factura al crédito: monto neto pendiente y cuotas
+        if (cpe.credit) {
+          y = this.ensureSpace(doc, y, 40);
+          y = this.drawA4Credit(doc, cpe, primaryColor, y);
+          y += 10;
+        }
 
         // Cuentas bancarias comerciales (si están configuradas)
         if (branding.bankAccounts && branding.bankAccounts.length > 0) {
@@ -161,27 +174,22 @@ export class CpePrintService {
   }
 
   private drawA4Customer(doc: PdfDoc, cpe: PrintableCpe, primaryColor: string, y: number): number {
-    const h = 77;
-    doc.lineWidth(0.7).strokeColor(LINE).rect(A4_LEFT, y, A4_CONTENT, h).stroke();
-    doc.font('Helvetica-Bold').fontSize(8).fillColor(primaryColor).text('DATOS DEL CLIENTE', A4_LEFT + 8, y + 7);
     const rows: Array<[string, string]> = [
       ['Señor(es):', cpe.customer.name],
       ['Documento:', `${cpe.customer.documentType} ${cpe.customer.documentNumber}`],
       ['Dirección:', cpe.customer.address || 'No consignada'],
       ['Emisión / moneda:', `${cpe.issueDate}${cpe.issueTime ? ` ${cpe.issueTime}` : ''} / ${cpe.totals.currency}`],
     ];
+    const payment = [paymentMethodLabel(cpe.paymentMethod), cpe.dueDate && `vence ${cpe.dueDate}`].filter(Boolean).join('  |  ');
+    if (payment) rows.push(['Forma de pago:', payment]);
+    const h = 26 + rows.length * 13;
+    doc.lineWidth(0.7).strokeColor(LINE).rect(A4_LEFT, y, A4_CONTENT, h).stroke();
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(primaryColor).text('DATOS DEL CLIENTE', A4_LEFT + 8, y + 7);
     rows.forEach(([label, value], index) => {
       const ry = y + 22 + index * 13;
       doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK).text(label, A4_LEFT + 8, ry, { width: 105 });
       doc.font('Helvetica').fontSize(7.5).fillColor(INK).text(value, A4_LEFT + 114, ry, { width: A4_CONTENT - 125 });
     });
-    if (cpe.dueDate || cpe.paymentMethod) {
-      doc.font('Helvetica').fontSize(7.5).fillColor(MUTED).text(
-        [cpe.paymentMethod && `Pago: ${cpe.paymentMethod}`, cpe.dueDate && `Vence: ${cpe.dueDate}`].filter(Boolean).join('  |  '),
-        A4_LEFT + 8,
-        y + h - 10
-      );
-    }
     if (cpe.type === '07' && cpe.modifiedDocument) {
       doc.font('Helvetica-Bold').fontSize(7.5).fillColor(primaryColor).text(
         `Comprobante afectado: ${cpe.modifiedDocument.documentType} ${cpe.modifiedDocument.series}-${cpe.modifiedDocument.number}`,
@@ -247,10 +255,11 @@ export class CpePrintService {
     return y + 12;
   }
 
-  private drawA4Totals(doc: PdfDoc, cpe: PrintableCpe, primaryColor: string, y: number): void {
+  /** Devuelve la altura donde termina el bloque de totales. */
+  private drawA4Totals(doc: PdfDoc, cpe: PrintableCpe, primaryColor: string, y: number): number {
     if (cpe.totals.amountInWords) {
       doc.rect(A4_LEFT, y, A4_CONTENT, 24).fill(PALE);
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK).text(`SON: ${cpe.totals.amountInWords}`, A4_LEFT + 7, y + 8, {
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK).text(amountInWordsLine(cpe.totals.amountInWords), A4_LEFT + 7, y + 8, {
         width: A4_CONTENT - 14,
       });
       y += 32;
@@ -272,6 +281,40 @@ export class CpePrintService {
     y += 5;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(primaryColor).text('IMPORTE TOTAL:', x, y, { width: 125, align: 'right' });
     doc.text(money(cpe.totals.total, cpe.totals.currency), x + 132, y, { width: 73, align: 'right' });
+    return y + 12;
+  }
+
+  /** Recuadro de forma de pago al crédito: monto neto pendiente y cuotas en tres columnas. */
+  private drawA4Credit(doc: PdfDoc, cpe: PrintableCpe, primaryColor: string, y: number): number {
+    const credit = cpe.credit!;
+    const currency = cpe.totals.currency;
+    const perRow = 3;
+    const colW = (A4_CONTENT - 16) / perRow;
+    const rows = Math.ceil(credit.installments.length / perRow);
+    const boxH = 34 + rows * 12;
+    if (y + boxH > 790) {
+      doc.addPage();
+      y = 36;
+    }
+    doc.lineWidth(0.6).strokeColor(LINE).rect(A4_LEFT, y, A4_CONTENT, boxH).stroke();
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(primaryColor).text('FORMA DE PAGO: CRÉDITO', A4_LEFT + 8, y + 6);
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK).text(
+      `Monto neto pendiente de pago: ${money(credit.pendingAmount, currency)}`,
+      A4_LEFT + 8,
+      y + 6,
+      { width: A4_CONTENT - 16, align: 'right' }
+    );
+    credit.installments.forEach((cuota, index) => {
+      const cx = A4_LEFT + 8 + (index % perRow) * colW;
+      const cy = y + 22 + Math.floor(index / perRow) * 12;
+      doc.font('Helvetica').fontSize(7).fillColor(INK).text(
+        `${printableInstallmentLabel(cuota.number)}  ·  vence ${cuota.dueDate}  ·  ${money(cuota.amount, currency)}`,
+        cx,
+        cy,
+        { width: colW - 6 }
+      );
+    });
+    return y + boxH;
   }
 
   private drawA4BankAccounts(
@@ -320,7 +363,8 @@ export class CpePrintService {
   ): Promise<Buffer> {
     const width = 226.77; // 80 mm in points
     const accountsCount = branding.bankAccounts.length;
-    const baseHeight = 420 + (branding.logo ? 45 : 0) + (accountsCount * 18);
+    const creditHeight = cpe.credit ? 44 + cpe.credit.installments.length * 11 : 0;
+    const baseHeight = 420 + (branding.logo ? 45 : 0) + (accountsCount * 18) + creditHeight;
     const estimatedHeight = Math.max(
       baseHeight,
       baseHeight + cpe.lines.reduce((sum, line) => sum + 39 + Math.ceil(line.description.length / 28) * 9, 0)
@@ -397,7 +441,7 @@ export class CpePrintService {
           leftLine('MOTIVO:', `${cpe.modifiedDocument.reasonCode} - ${cpe.modifiedDocument.reasonDescription}`);
         }
         leftLine('MONEDA:', cpe.totals.currency);
-        if (cpe.paymentMethod) leftLine('PAGO:', cpe.paymentMethod);
+        if (cpe.paymentMethod) leftLine('PAGO:', paymentMethodLabel(cpe.paymentMethod)!);
         rule();
 
         for (const item of cpe.lines) {
@@ -423,7 +467,19 @@ export class CpePrintService {
 
         if (cpe.totals.amountInWords) {
           y += 2;
-          centered(`SON: ${cpe.totals.amountInWords}`, 6.5);
+          centered(amountInWordsLine(cpe.totals.amountInWords), 6.5);
+        }
+
+        // Factura al crédito: monto neto pendiente y cuotas
+        if (cpe.credit) {
+          rule();
+          centered('FORMA DE PAGO: CRÉDITO', 7.5, true);
+          totalLine('Monto neto pendiente', cpe.credit.pendingAmount, true);
+          for (const cuota of cpe.credit.installments) {
+            doc.font('Helvetica').fontSize(7).fillColor(INK).text(`${printableInstallmentLabel(cuota.number)}  vence ${cuota.dueDate}`, left, y, { width: content - 78 });
+            doc.text(money(cuota.amount, cpe.totals.currency), left + content - 78, y, { width: 78, align: 'right' });
+            y += 11;
+          }
         }
 
         // Cuentas bancarias comerciales en ticket

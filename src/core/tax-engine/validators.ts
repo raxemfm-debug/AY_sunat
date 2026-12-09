@@ -141,3 +141,13 @@ export function validateCpeInput(input: CpeDocumentInput): string[] {
 
   return errors;
 }
+
+/** Código de establecimiento anexo registrado en SUNAT: 4 dígitos ("0000" = domicilio fiscal). */
+export function normalizeEstablishmentCode(value: string | undefined): string {
+  if (value === undefined) return '0000';
+  const code = value.trim();
+  if (!/^\d{4}$/.test(code)) {
+    throw new Error(`Código de establecimiento inválido: "${value}". Debe tener 4 dígitos (0000 = domicilio fiscal).`);
+  }
+  return code;
+}

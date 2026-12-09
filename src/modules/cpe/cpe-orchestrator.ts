@@ -1,4 +1,6 @@
 import { calculateCpe } from "../../core/tax-engine/cpe-calculator.js";
+import { buildCreditTerms } from "../../core/tax-engine/credit-terms.js";
+import { printableCredit } from "../printing/credit-terms.js";
 import { getTaxRegimeConfig } from "../../core/tax-engine/tax-config.js";
 import {
   CpeDocumentCalculationResult,
@@ -45,6 +47,7 @@ export function mapCalculationToPrintableCpe(params: {
     issueDate: input.issueDate,
     issueTime: input.issueTime,
     paymentMethod: input.paymentMethod,
+    credit: printableCredit(buildCreditTerms(input, calculation.totals.totalPagar)),
     issuer: {
       ruc: input.company.ruc,
       legalName: input.company.legalName,
@@ -208,6 +211,7 @@ export class CpeEmissionOrchestrator {
 
     // 4. Ejecución del cálculo tributario determinista con validaciones
     const calculation = calculateCpe(cpeInput);
+    const creditTerms = buildCreditTerms(cpeInput, calculation.totals.totalPagar);
 
     // 5. Persistencia inicial en Base de Datos (Estado: CALCULADO)
     const aggregate = await this.cpeRepo.create(
@@ -236,6 +240,8 @@ export class CpeEmissionOrchestrator {
         subtotal: calculation.totals.subTotal,
         totalPagar: calculation.totals.totalPagar,
         totalLetras: calculation.totals.totalEnLetras,
+        pendingAmount: creditTerms?.pendingAmount,
+        installments: creditTerms?.installments,
         status: "CALCULADO",
         // La referencia de la nota de crédito se guarda para el resumen diario y las bajas.
         rawPayload: request.creditNoteInfo
@@ -501,6 +507,7 @@ export class CpeEmissionOrchestrator {
         province: entity.province,
         district: entity.district,
         addressLine: entity.addressLine,
+        establishmentCode: entity.establishmentCode,
       },
       // Las credenciales SOL se guardan cifradas aparte (CompanyCredentialsService) y llegan
       // por options.solCredentials; las columnas antiguas de companies ya no se usan.

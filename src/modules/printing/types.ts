@@ -109,6 +109,20 @@ export interface BrandingValidationResult {
   sanitized: SanitizedBranding;
 }
 
+/** Cuota de una factura al crédito en la representación impresa. */
+export interface PrintableInstallment {
+  /** 1 → Cuota 001 */
+  number: number;
+  amount: number;
+  dueDate: string; // YYYY-MM-DD
+}
+
+/** Factura al crédito (RS 193-2020/SUNAT): monto neto pendiente de pago y cuotas. */
+export interface PrintableCreditTerms {
+  pendingAmount: number;
+  installments: PrintableInstallment[];
+}
+
 export interface PrintableCpe {
   type: PrintableCpeType;
   series: string;
@@ -117,6 +131,8 @@ export interface PrintableCpe {
   issueTime?: string;
   dueDate?: string;
   paymentMethod?: string;
+  /** Obligatorio para facturas al crédito: se imprime el monto pendiente y cada cuota. */
+  credit?: PrintableCreditTerms;
   issuer: PrintableIssuer;
   customer: PrintableCustomer;
   lines: PrintableLine[];

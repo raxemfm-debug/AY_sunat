@@ -38,6 +38,15 @@ export async function requireCompany(services: ApiServices, companyId: string): 
   return company;
 }
 
+/** Código de establecimiento anexo (4 dígitos). Opcional: la empresa nueva queda con 0000 (domicilio fiscal). */
+function establishmentField(body: JsonObject): string | undefined {
+  const code = optionalString(body, "establishmentCode", 4);
+  if (code !== undefined && !/^\d{4}$/.test(code)) {
+    throw new ApiError(400, "INVALID_INPUT", "establishmentCode debe tener 4 dígitos (0000 = domicilio fiscal).");
+  }
+  return code;
+}
+
 function addressFields(body: JsonObject, required: boolean) {
   const read = required ? requiredString : optionalString;
   const ubigeo = read(body, "ubigeo", 6);
@@ -50,6 +59,7 @@ function addressFields(body: JsonObject, required: boolean) {
     province: read(body, "province", 100),
     district: read(body, "district", 100),
     addressLine: read(body, "addressLine", 300),
+    establishmentCode: establishmentField(body),
   };
 }
 
@@ -75,7 +85,7 @@ export function registerCompanyRoutes(router: Router, services: ApiServices): vo
     const body = await readJson(request);
     const ruc = requiredString(body, "ruc", 11);
     if (!/^\d{11}$/.test(ruc)) throw new ApiError(400, "INVALID_INPUT", "ruc debe tener 11 dígitos.");
-    const address = addressFields(body, true) as Record<"ubigeo" | "department" | "province" | "district" | "addressLine", string>;
+    const address = addressFields(body, true) as Record<"ubigeo" | "department" | "province" | "district" | "addressLine", string> & { establishmentCode?: string };
     const company = await services.companies.create({
       ruc,
       legalName: requiredString(body, "legalName", 300),

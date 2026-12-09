@@ -102,6 +102,10 @@ Sin `CREDENTIALS_MASTER_KEY` el estado se puede consultar, pero guardar responde
 | PATCH | `/api/companies/:companyId` | Actualizar datos comerciales y de domicilio |
 | GET / POST | `/api/companies/:companyId/series` | Listar / crear series |
 
+`establishmentCode` (opcional en `POST` y `PATCH`) es el código de establecimiento anexo registrado en SUNAT,
+de 4 dígitos; `0000` es el domicilio fiscal y es el valor por defecto. Va en `cbc:AddressTypeCode` de cada comprobante:
+sin él SUNAT rechaza facturas y notas de crédito (error 3030).
+
 ### Comprobantes electrónicos (01, 03, 07)
 
 | Método | Ruta | Descripción |
@@ -126,6 +130,12 @@ POST /api/companies/{id}/cpe
 
 Sin `issueDate`/`issueTime` se usa la fecha y hora de Lima. `returnFiles` admite `xml`, `zip`, `pdf`, `ticket`, `cdr`
 (binarios en Base64). La nota de crédito (07) exige `creditNoteInfo`.
+
+Una factura (01) con `"paymentMethod": "CREDITO"` exige `installments`: de 1 a 60 cuotas
+`{ "amount": "118.00", "dueDate": "2027-01-07" }`, con vencimientos posteriores a la emisión y que sumen el total
+(si no, `422`; SUNAT las rechaza con el error 3249). El comprobante guarda `pendingAmount` y las cuotas numeradas, que
+se devuelven en el detalle y se imprimen en el PDF y el ticket (RS 193-2020/SUNAT). El monto neto pendiente es el
+total, porque el sistema aún no maneja retenciones ni detracciones.
 
 ### Compras (RCE)
 
