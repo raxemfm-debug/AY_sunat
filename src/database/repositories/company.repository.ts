@@ -1,4 +1,4 @@
-import { validateRuc } from '../../core/tax-engine/validators.js';
+import { normalizeEstablishmentCode, validateRuc } from '../../core/tax-engine/validators.js';
 import { getTaxRegimeConfig } from '../../core/tax-engine/tax-config.js';
 import {
   CompanyEntity,
@@ -52,6 +52,7 @@ export class CompanyRepository implements ICompanyRepository {
       province: dto.province.trim(),
       district: dto.district.trim(),
       addressLine: dto.addressLine.trim(),
+      establishmentCode: normalizeEstablishmentCode(dto.establishmentCode),
       isActive: true,
       isHabido: true,
       solUserEncrypted: dto.solUserEncrypted,
@@ -92,6 +93,8 @@ export class CompanyRepository implements ICompanyRepository {
       ...updates,
       legalName: updates.legalName ? updates.legalName.trim() : existing.legalName,
       tradeName: updates.tradeName !== undefined ? updates.tradeName?.trim() : existing.tradeName,
+      establishmentCode:
+        updates.establishmentCode !== undefined ? normalizeEstablishmentCode(updates.establishmentCode) : existing.establishmentCode,
       updatedAt: new Date().toISOString(),
     };
 

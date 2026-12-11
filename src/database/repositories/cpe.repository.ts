@@ -73,6 +73,8 @@ export class CpeRepository implements ICpeRepository {
       subtotal: documentDto.subtotal,
       totalPagar: documentDto.totalPagar,
       totalLetras: documentDto.totalLetras,
+      pendingAmount: documentDto.pendingAmount,
+      installments: documentDto.installments?.length ? documentDto.installments.map((cuota) => ({ ...cuota })) : undefined,
       status: documentDto.status || 'CALCULADO',
       xmlHash: documentDto.xmlHash,
       rawPayload: documentDto.rawPayload,

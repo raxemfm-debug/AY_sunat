@@ -1,5 +1,6 @@
 import type { Pool, QueryResultRow } from 'pg';
 import type { CpeAggregate, ICpeRepository } from '../repositories/cpe.repository.js';
+import type { CreditTermsInstallment } from '../../core/tax-engine/credit-terms.js';
 import type {
   CpeDatabaseStatus,
   CpeDocumentEntity,
@@ -38,6 +39,8 @@ interface CpeDocumentRow extends QueryResultRow {
   subtotal: string;
   total_pagar: string;
   total_letras: string;
+  pending_amount: string | null;
+  installments: CreditTermsInstallment[] | null;
   status: CpeDatabaseStatus;
   sunat_response_code: string | null;
   sunat_description: string | null;
@@ -72,6 +75,7 @@ const DOCUMENT_COLUMNS = `id::text AS id, company_id::text AS company_id, cpe_ty
   operaciones_exoneradas::text AS operaciones_exoneradas, operaciones_inafectas::text AS operaciones_inafectas,
   operaciones_gratuitas::text AS operaciones_gratuitas, total_descuentos::text AS total_descuentos,
   monto_igv::text AS monto_igv, subtotal::text AS subtotal, total_pagar::text AS total_pagar, total_letras,
+  pending_amount::text AS pending_amount, installments,
   status, sunat_response_code, sunat_description, xml_hash,
   ${isoTimestamp('cdr_received_at')} AS cdr_received_at, raw_payload,
   ${isoTimestamp('created_at')} AS created_at, ${isoTimestamp('updated_at')} AS updated_at`;
@@ -107,6 +111,8 @@ function mapDocument(row: CpeDocumentRow): CpeDocumentEntity {
     subtotal: row.subtotal,
     totalPagar: row.total_pagar,
     totalLetras: row.total_letras,
+    pendingAmount: optional(row.pending_amount),
+    installments: row.installments?.length ? row.installments : undefined,
     status: row.status,
     sunatResponseCode: optional(row.sunat_response_code),
     sunatDescription: optional(row.sunat_description),
@@ -161,9 +167,9 @@ export class PostgresCpeRepository implements ICpeRepository {
               issue_time, currency, exchange_rate, payment_method, client_doc_type, client_doc_number,
               client_name, client_address, client_email, operaciones_gravadas, operaciones_exoneradas,
               operaciones_inafectas, operaciones_gratuitas, total_descuentos, monto_igv, subtotal,
-              total_pagar, total_letras, status, xml_hash, raw_payload)
+              total_pagar, total_letras, status, xml_hash, raw_payload, pending_amount, installments)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-              $19, $20, $21, $22, $23, $24, $25, $26, $27)
+              $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
            RETURNING ${DOCUMENT_COLUMNS}`,
           [
             documentDto.companyId,
@@ -193,6 +199,8 @@ export class PostgresCpeRepository implements ICpeRepository {
             documentDto.status || 'CALCULADO',
             documentDto.xmlHash ?? null,
             JSON.stringify(documentDto.rawPayload ?? {}),
+            documentDto.pendingAmount ?? null,
+            documentDto.installments?.length ? JSON.stringify(documentDto.installments) : null,
           ],
         );
         const document = mapDocument(documentResult.rows[0]);

@@ -61,6 +61,14 @@ console.log(result.totalTributosAPagar);
 
 Use strings decimales para importes monetarios; evite pasar previamente por cálculos de punto flotante. `decimal.js` ejecuta las operaciones con precisión decimal.
 
+## Pruebas en SUNAT beta
+
+```powershell
+npm run sunat:beta -- --ruc 10XXXXXXXXX
+```
+
+Emite factura, crédito, USD, boleta, notas de crédito, resumen diario y baja contra el beta de SUNAT con MODDATOS. Detalle en [docs/pruebas-sunat-beta.md](docs/pruebas-sunat-beta.md).
+
 ## Advertencias críticas antes de ampliar
 
 1. **RMT no confirmado:** “Persona Natural con Negocio y MYPE” no basta para determinar el régimen; confirmar RMT con el contribuyente/RUC. El RMT y el Régimen General tienen obligaciones diferentes.

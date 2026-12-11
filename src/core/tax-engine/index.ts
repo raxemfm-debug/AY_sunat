@@ -6,3 +6,4 @@ export * from './monthly-settlement.js';
 export * from './number-to-words.js';
 
 export * from './initial-setup.js';
+export * from './credit-terms.js';

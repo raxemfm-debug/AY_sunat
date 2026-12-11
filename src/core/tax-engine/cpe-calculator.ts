@@ -108,6 +108,16 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
   const subTotal = roundMoney(operacionesGravadas.plus(operacionesExoneradas).plus(operacionesInafectas).minus(descuentoGlobal));
   const config = getTaxConfigForYear(year);
 
+  if (input.installments?.length) {
+    // Sin retenciones ni detracciones, el monto neto pendiente de pago es el importe total.
+    const sumInstallments = input.installments.reduce((acc, cuota) => acc.plus(new Decimal(cuota.amount)), ZERO);
+    if (!roundMoney(sumInstallments).equals(totalPagar)) {
+      throw new Error(
+        `Errores de validación del comprobante:\n- La suma de las cuotas (${roundMoney(sumInstallments).toFixed(2)}) debe ser igual al importe pendiente de pago (${totalPagar.toFixed(2)}).`,
+      );
+    }
+  }
+
   // Comprobantes con descuento global deben distribuir el descuento por tipo de afectación.
   // La asignación proporcional se incluye en el payload como pendiente de aplicar según regla SUNAT validada.
   const totals = {

@@ -1,4 +1,5 @@
 import { TaxRegimeCode } from '../../core/tax-engine/types.js';
+import type { CreditTermsInstallment } from '../../core/tax-engine/credit-terms.js';
 
 export interface CompanyEntity {
   id: string;
@@ -11,6 +12,8 @@ export interface CompanyEntity {
   province: string;
   district: string;
   addressLine: string;
+  /** Código de establecimiento anexo en SUNAT (4 dígitos); '0000' = domicilio fiscal. */
+  establishmentCode: string;
   isActive: boolean;
   isHabido: boolean;
   solUserEncrypted?: string;
@@ -72,6 +75,10 @@ export interface CpeDocumentEntity {
   totalPagar: string;
   totalLetras: string;
 
+  /** Factura al crédito: monto neto pendiente de pago y cuotas, igual que en el XML firmado. */
+  pendingAmount?: string;
+  installments?: CreditTermsInstallment[];
+
   // Estado SUNAT y trazabilidad
   status: CpeDatabaseStatus;
   sunatResponseCode?: string;
@@ -110,6 +117,8 @@ export interface CreateCompanyDto {
   province: string;
   district: string;
   addressLine: string;
+  /** '0000' (domicilio fiscal) si se omite. */
+  establishmentCode?: string;
   solUserEncrypted?: string;
   solPassEncrypted?: string;
   certAlias?: string;
@@ -124,6 +133,7 @@ export interface UpdateCompanyDto {
   province?: string;
   district?: string;
   addressLine?: string;
+  establishmentCode?: string;
   isActive?: boolean;
   isHabido?: boolean;
   solUserEncrypted?: string;
@@ -164,6 +174,8 @@ export interface CreateCpeDocumentDto {
   subtotal: string;
   totalPagar: string;
   totalLetras: string;
+  pendingAmount?: string;
+  installments?: CreditTermsInstallment[];
   status?: CpeDatabaseStatus;
   xmlHash?: string;
   rawPayload: Record<string, unknown>;

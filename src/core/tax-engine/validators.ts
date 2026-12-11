@@ -51,6 +51,38 @@ export function validateIdentityDocument(docType: IdentityDocTypeCode, docNumber
   return errors;
 }
 
+export const MAX_INSTALLMENTS = 60;
+
+/** Reglas de forma de las cuotas; la suma contra el total se comprueba al calcular. */
+export function validateInstallments(input: CpeDocumentInput): string[] {
+  const errors: string[] = [];
+  const installments = input.installments ?? [];
+  if (input.paymentMethod === 'CONTADO') {
+    if (installments.length) errors.push('Las cuotas solo se indican en ventas al crédito.');
+    return errors;
+  }
+  if (input.cpeType !== '01') {
+    if (installments.length) errors.push('Las cuotas solo se informan en facturas (01).');
+    return errors;
+  }
+  if (!installments.length) {
+    errors.push('Una factura al crédito debe indicar al menos una cuota con importe y fecha de vencimiento (SUNAT 3249).');
+    return errors;
+  }
+  if (installments.length > MAX_INSTALLMENTS) errors.push(`Se admiten como máximo ${MAX_INSTALLMENTS} cuotas.`);
+  installments.forEach((cuota, index) => {
+    const n = index + 1;
+    const amount = Number(cuota.amount);
+    if (!Number.isFinite(amount) || amount <= 0) errors.push(`Cuota ${n}: el importe debe ser mayor a cero.`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cuota.dueDate ?? '') || Number.isNaN(Date.parse(`${cuota.dueDate}T00:00:00Z`))) {
+      errors.push(`Cuota ${n}: la fecha de vencimiento debe tener formato YYYY-MM-DD.`);
+    } else if (cuota.dueDate <= input.issueDate) {
+      errors.push(`Cuota ${n}: el vencimiento (${cuota.dueDate}) debe ser posterior a la emisión (${input.issueDate}).`);
+    }
+  });
+  return errors;
+}
+
 export function validateCpeInput(input: CpeDocumentInput): string[] {
   const errors: string[] = [];
 
@@ -101,9 +133,21 @@ export function validateCpeInput(input: CpeDocumentInput): string[] {
     }
   }
 
+  errors.push(...validateInstallments(input));
+
   if (input.cpeType !== '07' && input.creditNoteInfo) {
     errors.push('La información de nota de crédito solo puede enviarse para comprobantes tipo 07.');
   }
 
   return errors;
+}
+
+/** Código de establecimiento anexo registrado en SUNAT: 4 dígitos ("0000" = domicilio fiscal). */
+export function normalizeEstablishmentCode(value: string | undefined): string {
+  if (value === undefined) return '0000';
+  const code = value.trim();
+  if (!/^\d{4}$/.test(code)) {
+    throw new Error(`Código de establecimiento inválido: "${value}". Debe tener 4 dígitos (0000 = domicilio fiscal).`);
+  }
+  return code;
 }

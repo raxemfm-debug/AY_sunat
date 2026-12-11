@@ -249,6 +249,45 @@ export function validateAndSanitizeCpe(cpe: PrintableCpe): CpeFieldValidationRes
     }
   }
 
+  // 10. Factura al crédito: monto neto pendiente y cuotas (RS 193-2020/SUNAT)
+  const isCredit = safeTrim(sanitized.paymentMethod).toUpperCase() === 'CREDITO';
+  if (sanitized.credit) {
+    const credit = sanitized.credit;
+    if (sanitized.type !== '01' || !isCredit) {
+      errors.push('Las cuotas solo se imprimen en facturas (01) con forma de pago al crédito.');
+    }
+    if (!Number.isFinite(credit.pendingAmount) || credit.pendingAmount <= 0) {
+      errors.push(`Monto neto pendiente de pago inválido (${credit.pendingAmount}). Debe ser mayor a cero.`);
+    }
+    if (!Array.isArray(credit.installments) || credit.installments.length === 0) {
+      errors.push('Una factura al crédito debe mostrar al menos una cuota.');
+    } else {
+      let sum = 0;
+      credit.installments.forEach((cuota, index) => {
+        cuota.dueDate = safeTrim(cuota.dueDate);
+        if (!Number.isInteger(cuota.number) || cuota.number < 1) {
+          errors.push(`Cuota ${index + 1}: número de cuota inválido.`);
+        }
+        if (!Number.isFinite(cuota.amount) || cuota.amount <= 0) {
+          errors.push(`Cuota ${index + 1}: el importe debe ser mayor a cero.`);
+        } else {
+          sum += cuota.amount;
+        }
+        if (!isValidCalendarDate(cuota.dueDate)) {
+          errors.push(`Cuota ${index + 1}: fecha de vencimiento '${cuota.dueDate}' inválida (YYYY-MM-DD).`);
+        } else if (sanitized.issueDate && cuota.dueDate <= sanitized.issueDate) {
+          errors.push(`Cuota ${index + 1}: el vencimiento (${cuota.dueDate}) debe ser posterior a la emisión (${sanitized.issueDate}).`);
+        }
+      });
+      if (Number.isFinite(credit.pendingAmount) && Math.abs(sum - credit.pendingAmount) > 0.005) {
+        errors.push(`La suma de las cuotas (${sum.toFixed(2)}) no coincide con el monto neto pendiente de pago (${credit.pendingAmount.toFixed(2)}).`);
+      }
+    }
+  } else if (sanitized.type === '01' && isCredit) {
+    // Facturas emitidas antes de guardar las cuotas: se imprimen igual, pero se avisa.
+    warnings.push('Factura al crédito sin cuotas: la representación impresa no mostrará el monto pendiente ni los vencimientos.');
+  }
+
   return {
     isValid: errors.length === 0,
     errors,

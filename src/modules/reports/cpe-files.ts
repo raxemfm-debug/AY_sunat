@@ -2,6 +2,7 @@ import type { CompanyEntity, CpeDocumentEntity, CpeItemEntity } from "../../data
 import type { PrintableCpe } from "../printing/types.js";
 import type { Pdt621SaleDocument } from "../pdt621/types.js";
 import { modifiedRefFromPayload } from "./sales-register.js";
+import { printableCredit } from "../printing/credit-terms.js";
 
 /** Nombre base oficial: {RUC}-{TIPO}-{SERIE}-{CORRELATIVO}, igual que el ZIP enviado a SUNAT. */
 export function cpeBaseName(ruc: string, doc: Pick<CpeDocumentEntity, "cpeType" | "series" | "correlative">): string {
@@ -23,6 +24,9 @@ export function printableFromStored(company: CompanyEntity, doc: CpeDocumentEnti
     issueDate: doc.issueDate,
     issueTime: doc.issueTime,
     paymentMethod: doc.paymentMethod,
+    credit: doc.pendingAmount && doc.installments?.length
+      ? printableCredit({ pendingAmount: doc.pendingAmount, installments: doc.installments })
+      : undefined,
     issuer: { ruc: company.ruc, legalName: company.legalName, tradeName: company.tradeName, address: company.addressLine },
     customer: {
       documentType: doc.clientDocType,

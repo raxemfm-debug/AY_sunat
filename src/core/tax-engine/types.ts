@@ -64,6 +64,11 @@ export interface CompanyProfile {
     district: string;
     urbanization?: string;
     addressLine: string;
+    /**
+     * Código del establecimiento anexo registrado en SUNAT (4 dígitos).
+     * "0000" es el domicilio fiscal; si no se indica, se usa "0000".
+     */
+    establishmentCode?: string;
   };
   solCredentials?: {
     usuarioSol: string;
@@ -130,6 +135,14 @@ export interface CreditNoteSpecificData {
   modifiedDocCorrelative: number;
 }
 
+/** Cuota de una venta al crédito (obligatoria en facturas al crédito, error SUNAT 3249). */
+export interface CreditInstallment {
+  /** Importe de la cuota, en la moneda del comprobante. */
+  amount: number | string;
+  /** Fecha de vencimiento YYYY-MM-DD, posterior a la emisión. */
+  dueDate: string;
+}
+
 export interface CpeDocumentInput {
   company: CompanyProfile;
   client: ClientProfile;
@@ -141,6 +154,8 @@ export interface CpeDocumentInput {
   currency: CurrencyCode;
   exchangeRate?: number | string;
   paymentMethod: 'CONTADO' | 'CREDITO';
+  /** Cuotas de la venta al crédito. Solo facturas (01) con paymentMethod CREDITO. */
+  installments?: CreditInstallment[];
   globalDiscountAmount?: number | string;
   items: ItemCalculationInput[];
   creditNoteInfo?: CreditNoteSpecificData;
