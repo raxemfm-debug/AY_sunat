@@ -137,6 +137,13 @@ Una factura (01) con `"paymentMethod": "CREDITO"` exige `installments`: de 1 a 6
 se devuelven en el detalle y se imprimen en el PDF y el ticket (RS 193-2020/SUNAT). El monto neto pendiente es el
 total, porque el sistema aún no maneja retenciones ni detracciones.
 
+`affectationType` admite `10` (gravado), `20` (exonerado) y `30` (inafecto), y se pueden mezclar en un mismo
+comprobante. Las operaciones gratuitas y la exportación aún no generan XML (422).
+
+Boleta a clientes varios: `"client": { "docType": "0" }`. Sin `docNumber` ni `name` se usan `00000000` y
+`CLIENTES VARIOS`. Solo vale hasta S/ 700 (en dólares, convertido con `exchangeRate`); por encima, y en toda factura o
+nota de crédito de factura, responde 422. El nombre del cliente debe tener al menos 3 caracteres.
+
 ### Compras (RCE)
 
 | Método | Ruta | Descripción |

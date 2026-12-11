@@ -2,6 +2,7 @@ import type { CreditNoteSpecificData, IgvAffectationCode, IdentityDocTypeCode, I
 import type { CpeDatabaseStatus } from "../../database/repositories/types.js";
 import type { EmitCpeRequest, EmitCpeResult } from "../../modules/cpe/types.js";
 import type { ApiServices } from "../app-services.js";
+import { UNIDENTIFIED_CLIENT } from "../../core/tax-engine/validators.js";
 import {
   ApiError,
   JsonObject,
@@ -84,6 +85,21 @@ function parseCreditNote(body: JsonObject): CreditNoteSpecificData {
   };
 }
 
+/** Con tipo de documento 0 (clientes varios) el número y el nombre son opcionales. */
+function parseClient(client: JsonObject): EmitCpeRequest["client"] {
+  const docType = requiredEnum(client, "docType", IDENTITY_DOC_TYPES);
+  const unidentified = docType === UNIDENTIFIED_CLIENT.docType;
+  return {
+    docType,
+    docNumber: unidentified
+      ? optionalString(client, "docNumber", 15) ?? UNIDENTIFIED_CLIENT.docNumber
+      : requiredString(client, "docNumber", 15),
+    name: unidentified ? optionalString(client, "name", 300) ?? UNIDENTIFIED_CLIENT.name : requiredString(client, "name", 300),
+    address: optionalString(client, "address", 300),
+    email: optionalString(client, "email", 200),
+  };
+}
+
 export function parseEmitRequest(companyId: string, body: JsonObject): EmitCpeRequest {
   const client = requiredObject(body, "client");
   const cpeType = requiredEnum(body, "cpeType", CPE_TYPES);
@@ -99,13 +115,7 @@ export function parseEmitRequest(companyId: string, body: JsonObject): EmitCpeRe
     companyId,
     cpeType,
     series: requiredString(body, "series", 4).toUpperCase(),
-    client: {
-      docType: requiredEnum(client, "docType", IDENTITY_DOC_TYPES),
-      docNumber: requiredString(client, "docNumber", 15),
-      name: requiredString(client, "name", 300),
-      address: optionalString(client, "address", 300),
-      email: optionalString(client, "email", 200),
-    },
+    client: parseClient(client),
     items: requiredObjectArray(body, "items", MAX_ITEMS).map(parseItem),
     paymentMethod: requiredEnum(body, "paymentMethod", ["CONTADO", "CREDITO"] as const),
     installments: parseInstallments(body),

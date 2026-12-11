@@ -136,7 +136,7 @@ export function validateAndSanitizeCpe(cpe: PrintableCpe): CpeFieldValidationRes
       } else if (docType === '0') {
         // Sin documento permitido solo si el total es menor a S/ 700.00
         const total = sanitized.totals?.total ?? 0;
-        if (total >= 700) {
+        if (total > 700) {
           warnings.push('La boleta no identifica al cliente y alcanza un importe elevado. Verifica las reglas de identificación vigentes antes de emitir.');
         }
       }

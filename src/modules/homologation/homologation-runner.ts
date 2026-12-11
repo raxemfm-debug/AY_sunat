@@ -21,10 +21,13 @@ export const HOMOLOGATION_CASES: ReadonlyArray<{ id: HomologationCaseId; title: 
   { id: 'FACTURA_CONTADO', title: 'Factura gravada al contado (cliente RUC)' },
   { id: 'FACTURA_CREDITO', title: 'Factura al crédito en dos cuotas' },
   { id: 'FACTURA_USD', title: 'Factura en dólares con tipo de cambio' },
+  { id: 'FACTURA_EXONERADA_INAFECTA', title: 'Factura con ítems gravado, exonerado e inafecto' },
   { id: 'BOLETA_DNI', title: 'Boleta con cliente DNI (envío individual)' },
+  { id: 'BOLETA_CLIENTES_VARIOS', title: 'Boleta a clientes varios, sin documento (hasta S/ 700)' },
   { id: 'NC_FACTURA', title: 'Nota de crédito de factura: anulación de la operación' },
   { id: 'NC_BOLETA', title: 'Nota de crédito de boleta: devolución' },
   { id: 'RESUMEN_DIARIO', title: 'Resumen diario (RC) de una boleta' },
+  { id: 'RESUMEN_EXONERADA_VARIOS', title: 'Resumen diario (RC) de una boleta exonerada e inafecta a clientes varios' },
   { id: 'BAJA_FACTURA', title: 'Comunicación de baja (RA) de una factura aceptada' },
 ];
 
@@ -32,6 +35,9 @@ const FINAL_BATCH = new Set(['ACEPTADO', 'RECHAZADO', 'ERROR_ENVIO']);
 
 const RUC_CLIENT: ClientProfile = { docType: '6', docNumber: '20100070970', name: 'CLIENTE DE PRUEBA S.A.C.', address: 'LIMA' };
 const DNI_CLIENT: ClientProfile = { docType: '1', docNumber: '12345678', name: 'CLIENTE DE PRUEBA' };
+const VARIOS_CLIENT: ClientProfile = { docType: '0', docNumber: '00000000', name: 'CLIENTES VARIOS' };
+const EXONERATED_ITEM: ItemCalculationInput = { code: 'PRUEBA-20', description: 'PRODUCTO EXONERADO DE PRUEBA', quantity: '1', unitPrice: '50.00', priceIncludesIgv: true, affectationType: '20' };
+const UNAFFECTED_ITEM: ItemCalculationInput = { code: 'PRUEBA-30', description: 'SERVICIO INAFECTO DE PRUEBA', quantity: '1', unitPrice: '30.00', priceIncludesIgv: true, affectationType: '30' };
 const ITEM: ItemCalculationInput = {
   code: 'PRUEBA-01',
   description: 'PRODUCTO DE PRUEBA DE HOMOLOGACION',
@@ -196,6 +202,16 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
       const r = await emit({ cpeType: '01', series: 'F001', client: RUC_CLIENT, items: [ITEM], paymentMethod: 'CONTADO', currency: 'USD', exchangeRate: '3.750' });
       return emissionResult('FACTURA_USD', title('FACTURA_USD'), r, t);
     },
+    FACTURA_EXONERADA_INAFECTA: async () => {
+      const t = Date.now();
+      const r = await emit({ cpeType: '01', series: 'F001', client: RUC_CLIENT, items: [ITEM, EXONERATED_ITEM, UNAFFECTED_ITEM], paymentMethod: 'CONTADO' });
+      return emissionResult('FACTURA_EXONERADA_INAFECTA', title('FACTURA_EXONERADA_INAFECTA'), r, t);
+    },
+    BOLETA_CLIENTES_VARIOS: async () => {
+      const t = Date.now();
+      const r = await emit({ cpeType: '03', series: 'B001', client: VARIOS_CLIENT, items: [ITEM], paymentMethod: 'CONTADO' });
+      return emissionResult('BOLETA_CLIENTES_VARIOS', title('BOLETA_CLIENTES_VARIOS'), r, t);
+    },
     BOLETA_DNI: async () => {
       const t = Date.now();
       const r = await emit({ cpeType: '03', series: 'B001', client: DNI_CLIENT, items: [ITEM], paymentMethod: 'CONTADO' });
@@ -229,6 +245,13 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
       const created = await batches.createDailySummary(company, { referenceDate: boleta.calculation.header.issueDate, cpeIds: [boleta.cpeId] }, certificate);
       const sent = await batches.send(company, created.batch.id, ctx);
       return batchResult('RESUMEN_DIARIO', title('RESUMEN_DIARIO'), await waitTicket(sent), t);
+    },
+    RESUMEN_EXONERADA_VARIOS: async () => {
+      const t = Date.now();
+      const boleta = await emit({ cpeType: '03', series: 'B001', client: VARIOS_CLIENT, items: [EXONERATED_ITEM, UNAFFECTED_ITEM], paymentMethod: 'CONTADO' }, false);
+      const created = await batches.createDailySummary(company, { referenceDate: boleta.calculation.header.issueDate, cpeIds: [boleta.cpeId] }, certificate);
+      const sent = await batches.send(company, created.batch.id, ctx);
+      return batchResult('RESUMEN_EXONERADA_VARIOS', title('RESUMEN_EXONERADA_VARIOS'), await waitTicket(sent), t);
     },
     BAJA_FACTURA: async () => {
       const t = Date.now();
