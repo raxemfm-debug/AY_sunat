@@ -28,14 +28,14 @@ function invoice(overrides: Partial<CpeDocumentInput> = {}): CpeDocumentInput {
 }
 
 describe('Set de pruebas SUNAT beta', () => {
-  it('ejecuta los ocho casos con MODDATOS y nunca usa producción', async () => {
+  it('ejecuta los once casos con MODDATOS y nunca usa producción', async () => {
     const sunat = new FakeSunat();
     const seen: string[] = [];
     const report = await runHomologation({ ruc: RUC, fetchFn: sunat.fetch, ...fast, onProgress: (r) => seen.push(r.caseId) });
     expect(report.results.map((r) => r.caseId)).toEqual(HOMOLOGATION_CASES.map((c) => c.id));
-    expect(seen).toHaveLength(8);
+    expect(seen).toHaveLength(11);
     expect(report.passed).toBe(true);
-    expect(report.summary).toMatchObject({ ACEPTADO: 8, total: 8 });
+    expect(report.summary).toMatchObject({ ACEPTADO: 11, total: 11 });
     expect(report.endpoint).toBe(SUNAT_ENDPOINTS.beta);
     expect(sunat.calls.length).toBeGreaterThan(0);
     expect(sunat.calls.every((c) => c.username === undefined || c.username === `${RUC}MODDATOS`)).toBe(true);
@@ -92,7 +92,7 @@ describe('Correcciones encontradas en SUNAT beta', () => {
     expect(validateCpeInput(invoice({ paymentMethod: 'CREDITO', installments: [{ amount: 236, dueDate: '2026-12-08' }] })).join()).toContain('posterior a la emisión');
     expect(validateCpeInput(invoice({ paymentMethod: 'CREDITO', installments: [{ amount: 0, dueDate: '2027-01-08' }] })).join()).toContain('mayor a cero');
     expect(() => calculateCpe(invoice({ paymentMethod: 'CREDITO', installments: [{ amount: '200.00', dueDate: '2027-01-08' }] }))).toThrow(/suma de las cuotas \(200.00\).*236.00/);
-    expect(validateCpeInput(invoice({ cpeType: '03', series: 'B001', client: { docType: '1', docNumber: '12345678', name: 'X' }, paymentMethod: 'CREDITO' }))).toEqual([]);
+    expect(validateCpeInput(invoice({ cpeType: '03', series: 'B001', client: { docType: '1', docNumber: '12345678', name: 'CLIENTE FINAL' }, paymentMethod: 'CREDITO' }))).toEqual([]);
   });
 
   it('2992: el resumen diario informa la tasa del IGV', () => {

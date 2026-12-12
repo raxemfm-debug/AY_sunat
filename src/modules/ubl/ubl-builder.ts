@@ -47,17 +47,28 @@ function validateDocument(input: CpeDocumentInput, result: CpeDocumentCalculatio
     throw new Error('La Nota de Crédito requiere creditNoteInfo.');
   }
   if (!result.items.length) throw new Error('El comprobante debe contener al menos un ítem.');
-  const unsupported = result.items.find((item) => item.affectationType !== '10');
+  const unsupported = result.items.find((item) => !(item.affectationType in TAX_SCHEMES));
   if (unsupported) {
-    throw new Error(`Afectación IGV ${unsupported.affectationType} aún no está implementada; no se generó XML.`);
+    throw new Error(`Afectación IGV ${unsupported.affectationType} aún no está implementada; no se generó XML. Se admiten 10 (gravado), 20 (exonerado) y 30 (inafecto), operaciones onerosas.`);
   }
-  if (
-    result.totals.operacionesExoneradas !== '0.00' ||
-    result.totals.operacionesInafectas !== '0.00' ||
-    result.totals.operacionesGratuitas !== '0.00'
-  ) {
-    throw new Error('Este generador inicial solo soporta operaciones gravadas con IGV 10.');
+  if (result.totals.operacionesGratuitas !== '0.00') {
+    throw new Error('Las operaciones gratuitas aún no están implementadas; no se generó XML.');
   }
+}
+
+/**
+ * Tributo de cada afectación onerosa soportada (Catálogo 05 y 07):
+ * 10 gravado → 1000 IGV, 20 exonerado → 9997 EXO, 30 inafecto → 9998 INA.
+ */
+const TAX_SCHEMES: Record<string, { id: string; name: string; typeCode: string }> = {
+  '10': { id: '1000', name: 'IGV', typeCode: 'VAT' },
+  '20': { id: '9997', name: 'EXO', typeCode: 'VAT' },
+  '30': { id: '9998', name: 'INA', typeCode: 'FRE' },
+};
+
+function taxScheme(code: keyof typeof TAX_SCHEMES | string): string {
+  const scheme = TAX_SCHEMES[code];
+  return `<cac:TaxScheme>${tag('cbc:ID', scheme.id, ' schemeID="UN/ECE 5153" schemeAgencyID="6"')}${tag('cbc:Name', scheme.name)}${tag('cbc:TaxTypeCode', scheme.typeCode)}</cac:TaxScheme>`;
 }
 
 function placeholderSignature(signatureId: string): string {
@@ -134,14 +145,24 @@ function commonMetadata(input: CpeDocumentInput, result: CpeDocumentCalculationR
   ${tag('cbc:DocumentCurrencyCode', header.currency, ' listID="ISO 4217 Alpha" listName="Currency" listAgencyName="United Nations Economic Commission for Europe"')}`;
 }
 
+/** Un TaxSubtotal por tributo con importe; el IGV va siempre que haya gravadas o no haya otra cosa. */
 function taxTotal(result: CpeDocumentCalculationResult): string {
   const currency = result.header.currency;
-  const base = amount(result.totals.operacionesGravadas);
-  const tax = amount(result.totals.montoIgv);
-  return `  <cac:TaxTotal>${tag('cbc:TaxAmount', tax, ` currencyID="${currency}"`)}
-    <cac:TaxSubtotal>${tag('cbc:TaxableAmount', base, ` currencyID="${currency}"`)}${tag('cbc:TaxAmount', tax, ` currencyID="${currency}"`)}
-      <cac:TaxCategory><cac:TaxScheme>${tag('cbc:ID', '1000', ' schemeID="UN/ECE 5153" schemeAgencyID="6"')}${tag('cbc:Name', 'IGV')}${tag('cbc:TaxTypeCode', 'VAT')}</cac:TaxScheme></cac:TaxCategory>
-    </cac:TaxSubtotal>
+  const cur = ` currencyID="${currency}"`;
+  const { operacionesGravadas, operacionesExoneradas, operacionesInafectas, montoIgv } = result.totals;
+  const subtotals: Array<[string, string, string]> = [];
+  if (operacionesExoneradas !== '0.00') subtotals.push(['20', amount(operacionesExoneradas), '0.00']);
+  if (operacionesInafectas !== '0.00') subtotals.push(['30', amount(operacionesInafectas), '0.00']);
+  if (operacionesGravadas !== '0.00' || montoIgv !== '0.00' || subtotals.length === 0) {
+    subtotals.unshift(['10', amount(operacionesGravadas), amount(montoIgv)]);
+  }
+  const body = subtotals
+    .map(([code, base, tax]) => `    <cac:TaxSubtotal>${tag('cbc:TaxableAmount', base, cur)}${tag('cbc:TaxAmount', tax, cur)}
+      <cac:TaxCategory>${taxScheme(code)}</cac:TaxCategory>
+    </cac:TaxSubtotal>`)
+    .join('\n');
+  return `  <cac:TaxTotal>${tag('cbc:TaxAmount', amount(montoIgv), cur)}
+${body}
   </cac:TaxTotal>`;
 }
 
@@ -157,11 +178,14 @@ function legalMonetaryTotal(result: CpeDocumentCalculationResult): string {
   </cac:LegalMonetaryTotal>`;
 }
 
+/** Tasa informada en la línea según la afectación. */
+const LINE_PERCENT: Record<string, string> = { '10': '18.00', '20': '18.00', '30': '18.00' };
+
 function lineTax(item: CalculatedItem, currency: string): string {
   return `    <cac:TaxTotal>${tag('cbc:TaxAmount', amount(item.igvAmount), ` currencyID="${currency}"`)}
       <cac:TaxSubtotal>${tag('cbc:TaxableAmount', amount(item.baseAmount), ` currencyID="${currency}"`)}${tag('cbc:TaxAmount', amount(item.igvAmount), ` currencyID="${currency}"`)}
-        <cac:TaxCategory>${tag('cbc:Percent', '18.00')}${tag('cbc:TaxExemptionReasonCode', item.affectationType, ` listAgencyName="PE:SUNAT" listName="Afectacion del IGV" listURI="${CATALOG.igvAffectation}"`)}
-          <cac:TaxScheme>${tag('cbc:ID', '1000', ' schemeID="UN/ECE 5153" schemeAgencyID="6"')}${tag('cbc:Name', 'IGV')}${tag('cbc:TaxTypeCode', 'VAT')}</cac:TaxScheme>
+        <cac:TaxCategory>${tag('cbc:Percent', LINE_PERCENT[item.affectationType] ?? '18.00')}${tag('cbc:TaxExemptionReasonCode', item.affectationType, ` listAgencyName="PE:SUNAT" listName="Afectacion del IGV" listURI="${CATALOG.igvAffectation}"`)}
+          ${taxScheme(item.affectationType)}
         </cac:TaxCategory></cac:TaxSubtotal>
     </cac:TaxTotal>`;
 }

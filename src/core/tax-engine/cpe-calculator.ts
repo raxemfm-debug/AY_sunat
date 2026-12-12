@@ -1,7 +1,7 @@
 import { Decimal } from 'decimal.js';
 import { CpeDocumentCalculationResult, CpeDocumentInput, CalculatedItem, IgvAffectationCode } from './types.js';
 import { getTaxConfigForYear, getTaxRegimeConfig } from './tax-config.js';
-import { validateCpeInput } from './validators.js';
+import { UNIDENTIFIED_CLIENT_MAX_PEN, validateCpeInput } from './validators.js';
 import { numberToWordsPeru } from './number-to-words.js';
 
 Decimal.set({ precision: 24, rounding: Decimal.ROUND_HALF_UP });
@@ -107,6 +107,16 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
   const totalPagar = roundMoney(totalOperaciones.minus(descuentoGlobal));
   const subTotal = roundMoney(operacionesGravadas.plus(operacionesExoneradas).plus(operacionesInafectas).minus(descuentoGlobal));
   const config = getTaxConfigForYear(year);
+
+  if (input.cpeType === '03' && input.client.docType === '0') {
+    // Boleta a clientes varios: solo hasta S/ 700 (en dólares, convertido con el tipo de cambio).
+    const totalPen = input.currency === 'USD' ? totalPagar.mul(new Decimal(input.exchangeRate ?? 0)) : totalPagar;
+    if (roundMoney(totalPen).greaterThan(UNIDENTIFIED_CLIENT_MAX_PEN)) {
+      throw new Error(
+        `Errores de validación del comprobante:\n- Una boleta de más de S/ ${UNIDENTIFIED_CLIENT_MAX_PEN} (esta suma S/ ${roundMoney(totalPen).toFixed(2)}) debe identificar al cliente con su nombre y documento de identidad.`,
+      );
+    }
+  }
 
   if (input.installments?.length) {
     // Sin retenciones ni detracciones, el monto neto pendiente de pago es el importe total.

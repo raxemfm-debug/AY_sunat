@@ -51,6 +51,29 @@ export function validateIdentityDocument(docType: IdentityDocTypeCode, docNumber
   return errors;
 }
 
+/** SUNAT rechaza con 2022 un nombre de adquirente de menos de 3 caracteres. */
+export const MIN_CLIENT_NAME_LENGTH = 3;
+
+/** Documento y nombre por defecto de una boleta a "clientes varios" (sin documento de identidad). */
+export const UNIDENTIFIED_CLIENT = { docType: '0', docNumber: '00000000', name: 'CLIENTES VARIOS' } as const;
+
+/**
+ * Importe máximo de una boleta sin identificar al adquirente: por encima de S/ 700
+ * el Reglamento de Comprobantes de Pago exige su nombre y documento de identidad.
+ */
+export const UNIDENTIFIED_CLIENT_MAX_PEN = '700.00';
+
+/** Qué documento de identidad admite cada comprobante. */
+export function validateClientForDocument(input: CpeDocumentInput): string[] {
+  const docType = input.client.docType;
+  const modifies = input.cpeType === '07' ? input.creditNoteInfo?.modifiedDocType : undefined;
+  if ((input.cpeType === '01' || modifies === '01') && docType !== '6') {
+    return ['La factura y su nota de crédito exigen un cliente con RUC (tipo de documento 6).'];
+  }
+  if (input.cpeType === '01' && docType === '0') return ['Una factura no se emite a clientes varios.'];
+  return [];
+}
+
 export const MAX_INSTALLMENTS = 60;
 
 /** Reglas de forma de las cuotas; la suma contra el total se comprueba al calcular. */
@@ -91,6 +114,10 @@ export function validateCpeInput(input: CpeDocumentInput): string[] {
 
   if (!input.company.legalName.trim()) errors.push('La razón social / nombre del emisor es obligatoria.');
   if (!input.client.name.trim()) errors.push('El nombre o razón social del cliente es obligatorio.');
+  else if (input.client.name.trim().length < MIN_CLIENT_NAME_LENGTH) {
+    errors.push(`El nombre o razón social del cliente debe tener al menos ${MIN_CLIENT_NAME_LENGTH} caracteres (SUNAT 2022).`);
+  }
+  errors.push(...validateClientForDocument(input));
   if (!/^\d{6}$/.test(input.company.address.ubigeo)) errors.push('El ubigeo debe contener exactamente 6 dígitos.');
 
   const expectedPrefix = input.cpeType === '01' ? 'F' : input.cpeType === '03' ? 'B' : null;

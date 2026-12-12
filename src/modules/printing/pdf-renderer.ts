@@ -31,6 +31,16 @@ function amountInWordsLine(words: string): string {
   return `SON: ${words.replace(/^\s*SON:\s*/i, '')}`;
 }
 
+
+const IDENTITY_LABELS: Record<string, string> = { '1': 'DNI', '4': 'C.E.', '6': 'RUC', '7': 'PASAPORTE' };
+
+/** "DNI 12345678", "RUC 20100070970"; clientes varios (tipo 0) se imprime "Sin documento". */
+export function customerDocument(customer: { documentType: string; documentNumber: string }): string {
+  if (customer.documentType === '0') return 'Sin documento';
+  const label = IDENTITY_LABELS[customer.documentType] ?? customer.documentType;
+  return `${label} ${customer.documentNumber}`;
+}
+
 export class CpePrintService {
   async render(cpe: PrintableCpe, format: PrintFormat, options?: PrintOptions): Promise<Buffer> {
     const validation = validateAndSanitizeCpe(cpe);
@@ -176,7 +186,7 @@ export class CpePrintService {
   private drawA4Customer(doc: PdfDoc, cpe: PrintableCpe, primaryColor: string, y: number): number {
     const rows: Array<[string, string]> = [
       ['Señor(es):', cpe.customer.name],
-      ['Documento:', `${cpe.customer.documentType} ${cpe.customer.documentNumber}`],
+      ['Documento:', customerDocument(cpe.customer)],
       ['Dirección:', cpe.customer.address || 'No consignada'],
       ['Emisión / moneda:', `${cpe.issueDate}${cpe.issueTime ? ` ${cpe.issueTime}` : ''} / ${cpe.totals.currency}`],
     ];
@@ -434,7 +444,7 @@ export class CpePrintService {
 
         leftLine('FECHA:', `${cpe.issueDate}${cpe.issueTime ? ` ${cpe.issueTime}` : ''}`);
         leftLine('CLIENTE:', cpe.customer.name);
-        leftLine('DOC.:', `${cpe.customer.documentType} ${cpe.customer.documentNumber}`);
+        leftLine('DOC.:', customerDocument(cpe.customer));
         if (cpe.customer.address) leftLine('DIRECCIÓN:', cpe.customer.address);
         if (cpe.type === '07' && cpe.modifiedDocument) {
           leftLine('AFECTA:', `${cpe.modifiedDocument.documentType} ${cpe.modifiedDocument.series}-${cpe.modifiedDocument.number}`);

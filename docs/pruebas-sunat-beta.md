@@ -23,10 +23,13 @@ También puedes poner `SUNAT_BETA_RUC=10XXXXXXXXX` en `.env`.
 | `FACTURA_CONTADO` | Factura gravada al contado a un cliente con RUC |
 | `FACTURA_CREDITO` | Factura al crédito con dos cuotas (monto pendiente y vencimientos) |
 | `FACTURA_USD` | Factura en dólares con tipo de cambio |
+| `FACTURA_EXONERADA_INAFECTA` | Factura con un ítem gravado (10), uno exonerado (20) y uno inafecto (30) |
 | `BOLETA_DNI` | Boleta a cliente con DNI enviada con `sendBill` |
+| `BOLETA_CLIENTES_VARIOS` | Boleta a clientes varios (tipo de documento 0), de menos de S/ 700 |
 | `NC_FACTURA` | Nota de crédito tipo 01 (anulación) de la factura al contado |
 | `NC_BOLETA` | Nota de crédito tipo 07 (devolución) de la boleta |
 | `RESUMEN_DIARIO` | Resumen diario (RC) con una boleta, `sendSummary` y consulta del ticket |
+| `RESUMEN_EXONERADA_VARIOS` | Resumen diario (RC) de una boleta exonerada e inafecta a clientes varios |
 | `BAJA_FACTURA` | Comunicación de baja (RA) de la factura al contado |
 
 El comando termina con código 0 si no hay rechazos ni errores, y 1 si hay casos por corregir.
@@ -55,6 +58,14 @@ Beta valida la estructura y las reglas del XML. Para emitir en producción adem�
 3. Certificado digital vigente, registrado ante SUNAT.
 4. Usuario secundario SOL con permisos de emisión, guardado cifrado por empresa.
 
-Aún no soportado y pendiente: afectaciones exonerada (20) e inafecta (30), y boletas a "clientes varios" sin documento de identidad.
+## Exoneradas, inafectas y clientes varios (11 de diciembre de 2026)
+
+Los tres casos nuevos fueron aceptados (código 0) junto con los ocho anteriores: 11 de 11.
+
+- Exonerada (20) va con el tributo 9997 EXO y la inafecta (30) con 9998 INA FRE. La cabecera lleva un subtotal por tributo con importe.
+- Una boleta a clientes varios se envía con tipo de documento 0, número `00000000` y nombre `CLIENTES VARIOS`, hasta S/ 700. Por encima de ese importe hay que identificar al cliente. La factura y su nota de crédito siempre exigen RUC.
+- SUNAT rechaza con el error 2022 un nombre de cliente de menos de 3 caracteres. El sistema lo valida antes de enviar.
+
+Todavía no soportado: operaciones gratuitas (11–17, 21, 31–36), exportación (40), ISC, ICBPER, retenciones, percepciones y detracciones. El XML no se genera y la API responde 422 con el motivo.
 
 Fuentes: [Pautas servicio BETA](https://orientacion.sunat.gob.pe/12-pautas-servicio-beta), [Servicios web disponibles](https://orientacion.sunat.gob.pe/01-servicios-web-disponibles).
