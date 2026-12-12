@@ -24,11 +24,13 @@ También puedes poner `SUNAT_BETA_RUC=10XXXXXXXXX` en `.env`.
 | `FACTURA_CREDITO` | Factura al crédito con dos cuotas (monto pendiente y vencimientos) |
 | `FACTURA_USD` | Factura en dólares con tipo de cambio |
 | `FACTURA_EXONERADA_INAFECTA` | Factura con un ítem gravado (10), uno exonerado (20) y uno inafecto (30) |
+| `FACTURA_GRATUITA` | Factura gravada con bonificaciones gratuitas: retiro gravado (15), exonerado (21) e inafecto (31) |
 | `BOLETA_DNI` | Boleta a cliente con DNI enviada con `sendBill` |
 | `BOLETA_CLIENTES_VARIOS` | Boleta a clientes varios (tipo de documento 0), de menos de S/ 700 |
 | `NC_FACTURA` | Nota de crédito tipo 01 (anulación) de la factura al contado |
 | `NC_BOLETA` | Nota de crédito tipo 07 (devolución) de la boleta |
 | `RESUMEN_DIARIO` | Resumen diario (RC) con una boleta, `sendSummary` y consulta del ticket |
+| `RESUMEN_GRATUITA` | Resumen diario (RC) de una boleta con un retiro gratuito gravado (13). Corre por defecto desde el 01/01/2027 |
 | `RESUMEN_EXONERADA_VARIOS` | Resumen diario (RC) de una boleta exonerada e inafecta a clientes varios |
 | `BAJA_FACTURA` | Comunicación de baja (RA) de la factura al contado |
 
@@ -69,3 +71,24 @@ Los tres casos nuevos fueron aceptados (código 0) junto con los ocho anteriores
 Todavía no soportado: operaciones gratuitas (11–17, 21, 31–36), exportación (40), ISC, ICBPER, retenciones, percepciones y detracciones. El XML no se genera y la API responde 422 con el motivo.
 
 Fuentes: [Pautas servicio BETA](https://orientacion.sunat.gob.pe/12-pautas-servicio-beta), [Servicios web disponibles](https://orientacion.sunat.gob.pe/01-servicios-web-disponibles).
+
+## Operaciones gratuitas (12 de diciembre de 2026)
+
+SUNAT beta aceptó con código 0, sin observaciones, facturas y boletas con transferencias gratuitas: solo retiro
+gravado (13, total 0.00), gravado + retiro (10 + 15), solo exonerado gratuito (21), solo inafecto gratuito (31),
+boleta 10 + 33 y la factura del caso `FACTURA_GRATUITA` (10 + 15 + 21 + 31).
+
+**Resumen diario con gratuitas: pendiente hasta el 01/01/2027.** Hoy el beta rechaza el código 05 (error 2256) y
+todavía no reconoce los códigos 06-08 del Catálogo 11 ("Valor no se encuentra en el catalogo"). Según las reglas de
+validación de SUNAT actualizadas al 25/11/2026 (hoja Control de Cambios), desde el 01/01/2027 el resumen diario:
+
+- reemplaza el 05 por 06 (gravadas), 07 (exoneradas), 08 (inafectas) y 09 (exportación);
+- informa el IGV de las gratuitas en su propio total (tributo 9996 GRA, con `cbc:Percent`);
+- informa el nombre del adquiriente (campo 10.3).
+
+El sistema ya arma ese formato cuando el resumen se genera desde el 01/01/2027 y el formato anterior antes de esa
+fecha. Por eso `RESUMEN_GRATUITA` se omite por defecto antes de esa fecha; en enero hay que correrlo
+(`npm run sunat:beta -- --ruc <RUC> --casos RESUMEN_GRATUITA`) para confirmarlo. Mientras tanto, conviene no emitir
+boletas con gratuitas en producción: su resumen podría ser rechazado.
+
+Tampoco se probó todavía una nota de crédito de un comprobante con gratuitas.

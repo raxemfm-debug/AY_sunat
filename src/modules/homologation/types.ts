@@ -9,12 +9,14 @@ export type HomologationCaseId =
   | 'FACTURA_CREDITO'
   | 'FACTURA_USD'
   | 'FACTURA_EXONERADA_INAFECTA'
+  | 'FACTURA_GRATUITA'
   | 'BOLETA_DNI'
   | 'BOLETA_CLIENTES_VARIOS'
   | 'NC_FACTURA'
   | 'NC_BOLETA'
   | 'RESUMEN_DIARIO'
   | 'RESUMEN_EXONERADA_VARIOS'
+  | 'RESUMEN_GRATUITA'
   | 'BAJA_FACTURA';
 
 export interface HomologationFile {

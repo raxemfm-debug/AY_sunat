@@ -1,6 +1,8 @@
 import { escapeXml } from '../ubl/ubl-builder.js';
 import {
   MAX_BATCH_LINES,
+  SUMMARY_SPLIT_FREE_FROM,
+  type SummaryFreeFormat,
   type BatchIssuer,
   type SunatBatchKind,
   type SummaryDocumentInput,
@@ -75,7 +77,25 @@ function money(value: string, field: string): string {
   return value;
 }
 
-function summaryLine(line: SummaryLineInput, index: number): string {
+/** Formato de gratuitas que corresponde a un resumen generado en `issueDate`. */
+export function summaryFreeFormatFor(issueDate: string): SummaryFreeFormat {
+  return issueDate >= SUMMARY_SPLIT_FREE_FROM ? 'SPLIT_2027' : 'LEGACY_05';
+}
+
+function freePayments(line: SummaryLineInput, format: SummaryFreeFormat): Array<[string, string]> {
+  if (format === 'LEGACY_05') return [['05', line.gratuitas]];
+  const gravadas = line.gratuitasGravadas ?? '0.00';
+  const exoneradas = line.gratuitasExoneradas ?? '0.00';
+  const hasBreakdown = line.gratuitasGravadas !== undefined || line.gratuitasExoneradas !== undefined || line.gratuitasInafectas !== undefined;
+  const inafectas = line.gratuitasInafectas ?? (hasBreakdown ? '0.00' : line.gratuitas);
+  const sum = (Number(money(gravadas, '06')) + Number(money(exoneradas, '07')) + Number(money(inafectas, '08'))).toFixed(2);
+  if (sum !== money(line.gratuitas, 'gratuitas')) {
+    throw new Error(`Las gratuitas de ${line.fullNumber} no cuadran: ${line.gratuitas} frente a ${sum} desglosado.`);
+  }
+  return [['06', gravadas], ['07', exoneradas], ['08', inafectas]];
+}
+
+function summaryLine(line: SummaryLineInput, index: number, format: SummaryFreeFormat): string {
   if (!/^[A-Z0-9]{4}-\d{1,8}$/.test(line.fullNumber)) throw new Error(`Número de comprobante inválido: ${line.fullNumber}`);
   if (line.documentType === '07' && !line.reference) throw new Error(`La nota de crédito ${line.fullNumber} necesita el comprobante que modifica.`);
   const cur = ` currencyID="${line.currency}"`;
@@ -83,8 +103,9 @@ function summaryLine(line: SummaryLineInput, index: number): string {
     ['01', line.gravadas],
     ['02', line.exoneradas],
     ['03', line.inafectas],
-    ['05', line.gratuitas],
+    ...freePayments(line, format),
   ];
+  const customerName = line.customerName?.replace(/\s+/g, ' ').trim() ?? '';
   const parts = [
     '<sac:SummaryDocumentsLine>',
     `<cbc:LineID>${index + 1}</cbc:LineID>`,
@@ -93,6 +114,10 @@ function summaryLine(line: SummaryLineInput, index: number): string {
     '<cac:AccountingCustomerParty>',
     `<cbc:CustomerAssignedAccountID>${escapeXml(line.customerDocNumber)}</cbc:CustomerAssignedAccountID>`,
     `<cbc:AdditionalAccountID>${escapeXml(line.customerDocType)}</cbc:AdditionalAccountID>`,
+    // Campo 10.3 (desde 2027): nombre del adquiriente, de 3 a 250 caracteres.
+    format === 'SPLIT_2027' && customerName.length >= 3
+      ? `<cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>${escapeXml(customerName.slice(0, 250))}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party>`
+      : '',
     '</cac:AccountingCustomerParty>',
   ];
   if (line.reference) {
@@ -120,8 +145,18 @@ function summaryLine(line: SummaryLineInput, index: number): string {
     // Tasa del tributo: sin cbc:Percent SUNAT rechaza el resumen con el error 2992.
     `<cac:TaxCategory><cbc:Percent>${percent}</cbc:Percent><cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory>`,
     '</cac:TaxSubtotal></cac:TaxTotal>',
-    '</sac:SummaryDocumentsLine>',
   );
+  const igvFree = money(line.igvGratuitas ?? '0.00', 'igvGratuitas');
+  if (format === 'SPLIT_2027' && (igvFree !== '0.00' || (line.gratuitasGravadas ?? '0.00') !== '0.00')) {
+    // IGV de las gratuitas gravadas (tributo 9996 GRA). El formato exige un importe distinto de cero.
+    if (igvFree === '0.00') throw new Error(`Falta el IGV de las gratuitas gravadas de ${line.fullNumber}.`);
+    parts.push(
+      `<cac:TaxTotal><cbc:TaxAmount${cur}>${igvFree}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount${cur}>${igvFree}</cbc:TaxAmount>`,
+      `<cac:TaxCategory><cbc:Percent>${percent}</cbc:Percent><cac:TaxScheme><cbc:ID>9996</cbc:ID><cbc:Name>GRA</cbc:Name><cbc:TaxTypeCode>FRE</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory>`,
+      '</cac:TaxSubtotal></cac:TaxTotal>',
+    );
+  }
+  parts.push('</sac:SummaryDocumentsLine>');
   return parts.join('');
 }
 
@@ -138,7 +173,7 @@ export function buildSummaryDocumentsXml(input: SummaryDocumentInput): string {
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<SummaryDocuments xmlns="${NS.summary}" xmlns:cac="${NS.cac}" xmlns:cbc="${NS.cbc}" xmlns:ds="${NS.ds}" xmlns:ext="${NS.ext}" xmlns:sac="${NS.sac}">`,
     header(input, '1.1'),
-    ...input.lines.map(summaryLine),
+    ...input.lines.map((line, index) => summaryLine(line, index, input.freeFormat ?? summaryFreeFormatFor(input.issueDate))),
     '</SummaryDocuments>',
   ].join('');
 }

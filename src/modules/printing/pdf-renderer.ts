@@ -27,6 +27,14 @@ const A4_CONTENT = PAGE_WIDTH - A4_LEFT - A4_RIGHT;
 
 
 /** "SON: ..." una sola vez: el importe en letras ya puede venir con el prefijo. */
+/** Leyenda impresa cuando el comprobante incluye transferencias gratuitas. */
+export const FREE_TRANSFER_PRINT_LEGEND = 'TRANSFERENCIA GRATUITA';
+
+/** Las líneas gratuitas se marcan para que se lea que el precio es referencial y no se cobra. */
+function lineDescription(item: { description: string; free?: boolean }): string {
+  return item.free ? `${item.description} (GRATUITO - VALOR REFERENCIAL)` : item.description;
+}
+
 function amountInWordsLine(words: string): string {
   return `SON: ${words.replace(/^\s*SON:\s*/i, '')}`;
 }
@@ -236,7 +244,8 @@ export class CpePrintService {
     };
     drawHeader();
     for (const item of cpe.lines) {
-      const descHeight = doc.font('Helvetica').fontSize(7.5).heightOfString(item.description, { width: widths[2] - 8 });
+      const description = lineDescription(item);
+      const descHeight = doc.font('Helvetica').fontSize(7.5).heightOfString(description, { width: widths[2] - 8 });
       const rowHeight = Math.max(19, descHeight + 8);
       if (y + rowHeight > 760) {
         doc.addPage();
@@ -247,7 +256,7 @@ export class CpePrintService {
       const vals = [
         item.quantity.toString(),
         item.unitCode,
-        item.description,
+        description,
         money(item.unitPrice),
         money(item.lineExtensionAmount),
         money(item.totalAmount),
@@ -273,6 +282,10 @@ export class CpePrintService {
         width: A4_CONTENT - 14,
       });
       y += 32;
+    }
+    if (cpe.totals.free > 0) {
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK).text(FREE_TRANSFER_PRINT_LEGEND, A4_LEFT, y, { width: A4_CONTENT });
+      y += 14;
     }
     const labels: Array<[string, number]> = [
       ['Operación gravada', cpe.totals.taxable],
@@ -455,8 +468,9 @@ export class CpePrintService {
         rule();
 
         for (const item of cpe.lines) {
-          doc.font('Helvetica').fontSize(7).fillColor(INK).text(item.description, left, y, { width: content });
-          y += doc.heightOfString(item.description, { width: content }) + 3;
+          const description = lineDescription(item);
+          doc.font('Helvetica').fontSize(7).fillColor(INK).text(description, left, y, { width: content });
+          y += doc.heightOfString(description, { width: content }) + 3;
           doc.font('Helvetica').fontSize(7).fillColor(MUTED).text(`${item.quantity} ${item.unitCode} x ${money(item.unitPrice, cpe.totals.currency)}`, left, y, { width: content - 70 });
           doc.font('Helvetica-Bold').fontSize(7).fillColor(INK).text(money(item.totalAmount, cpe.totals.currency), left + content - 70, y, { width: 70, align: 'right' });
           y += 12;
@@ -472,12 +486,17 @@ export class CpePrintService {
         totalLine('Op. gravada', cpe.totals.taxable);
         totalLine('Op. exonerada', cpe.totals.exempt);
         totalLine('Op. inafecta', cpe.totals.unaffected);
+        if (cpe.totals.free > 0) totalLine('Op. gratuita', cpe.totals.free);
         totalLine('IGV', cpe.totals.igv);
         totalLine('TOTAL A PAGAR', cpe.totals.total, true);
 
         if (cpe.totals.amountInWords) {
           y += 2;
           centered(amountInWordsLine(cpe.totals.amountInWords), 6.5);
+        }
+        if (cpe.totals.free > 0) {
+          y += 2;
+          centered(FREE_TRANSFER_PRINT_LEGEND, 6.5, true);
         }
 
         // Factura al crédito: monto neto pendiente y cuotas

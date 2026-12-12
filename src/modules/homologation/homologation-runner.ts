@@ -17,16 +17,23 @@ import type {
   HomologationReport,
 } from './types.js';
 
-export const HOMOLOGATION_CASES: ReadonlyArray<{ id: HomologationCaseId; title: string }> = [
+/**
+ * `availableFrom`: el caso solo se ejecuta por defecto desde esa fecha (hora de Lima), porque antes SUNAT
+ * no lo acepta. Se puede forzar pidiéndolo expresamente con --casos.
+ */
+export const HOMOLOGATION_CASES: ReadonlyArray<{ id: HomologationCaseId; title: string; availableFrom?: string }> = [
   { id: 'FACTURA_CONTADO', title: 'Factura gravada al contado (cliente RUC)' },
   { id: 'FACTURA_CREDITO', title: 'Factura al crédito en dos cuotas' },
   { id: 'FACTURA_USD', title: 'Factura en dólares con tipo de cambio' },
   { id: 'FACTURA_EXONERADA_INAFECTA', title: 'Factura con ítems gravado, exonerado e inafecto' },
+  { id: 'FACTURA_GRATUITA', title: 'Factura con venta gravada y bonificaciones gratuitas (15, 21 y 31)' },
   { id: 'BOLETA_DNI', title: 'Boleta con cliente DNI (envío individual)' },
   { id: 'BOLETA_CLIENTES_VARIOS', title: 'Boleta a clientes varios, sin documento (hasta S/ 700)' },
   { id: 'NC_FACTURA', title: 'Nota de crédito de factura: anulación de la operación' },
   { id: 'NC_BOLETA', title: 'Nota de crédito de boleta: devolución' },
   { id: 'RESUMEN_DIARIO', title: 'Resumen diario (RC) de una boleta' },
+  // El beta rechaza hoy el código 05 (2256) y aún no reconoce 06-08 en el Catálogo 11: rige desde el 01/01/2027.
+  { id: 'RESUMEN_GRATUITA', title: 'Resumen diario (RC) de una boleta con un retiro gratuito gravado (13)', availableFrom: '2027-01-01' },
   { id: 'RESUMEN_EXONERADA_VARIOS', title: 'Resumen diario (RC) de una boleta exonerada e inafecta a clientes varios' },
   { id: 'BAJA_FACTURA', title: 'Comunicación de baja (RA) de una factura aceptada' },
 ];
@@ -38,6 +45,9 @@ const DNI_CLIENT: ClientProfile = { docType: '1', docNumber: '12345678', name: '
 const VARIOS_CLIENT: ClientProfile = { docType: '0', docNumber: '00000000', name: 'CLIENTES VARIOS' };
 const EXONERATED_ITEM: ItemCalculationInput = { code: 'PRUEBA-20', description: 'PRODUCTO EXONERADO DE PRUEBA', quantity: '1', unitPrice: '50.00', priceIncludesIgv: true, affectationType: '20' };
 const UNAFFECTED_ITEM: ItemCalculationInput = { code: 'PRUEBA-30', description: 'SERVICIO INAFECTO DE PRUEBA', quantity: '1', unitPrice: '30.00', priceIncludesIgv: true, affectationType: '30' };
+const gift = (affectationType: ItemCalculationInput['affectationType'], unitPrice: string): ItemCalculationInput => ({
+  code: `PRUEBA-${affectationType}`, description: `OBSEQUIO DE PRUEBA (${affectationType})`, quantity: '1', unitPrice, priceIncludesIgv: false, affectationType,
+});
 const ITEM: ItemCalculationInput = {
   code: 'PRUEBA-01',
   description: 'PRODUCTO DE PRUEBA DE HOMOLOGACION',
@@ -137,7 +147,8 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
   const now = options.now ?? (() => new Date());
   const pollIntervalMs = options.pollIntervalMs ?? 5000;
   const maxPolls = options.maxPolls ?? 12;
-  const selected = new Set(options.cases ?? HOMOLOGATION_CASES.map((c) => c.id));
+  const todayLima = limaDateTime(now()).date;
+  const selected = new Set(options.cases ?? HOMOLOGATION_CASES.filter((c) => !c.availableFrom || c.availableFrom <= todayLima).map((c) => c.id));
   const certificate: CertificateData = options.certificate ?? generateSelfSignedCertificate('AYSUNAT PRUEBAS BETA').certData;
   const startedAt = now().toISOString();
 
@@ -207,6 +218,11 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
       const r = await emit({ cpeType: '01', series: 'F001', client: RUC_CLIENT, items: [ITEM, EXONERATED_ITEM, UNAFFECTED_ITEM], paymentMethod: 'CONTADO' });
       return emissionResult('FACTURA_EXONERADA_INAFECTA', title('FACTURA_EXONERADA_INAFECTA'), r, t);
     },
+    FACTURA_GRATUITA: async () => {
+      const t = Date.now();
+      const r = await emit({ cpeType: '01', series: 'F001', client: RUC_CLIENT, items: [ITEM, gift('15', '20.00'), gift('21', '10.00'), gift('31', '5.00')], paymentMethod: 'CONTADO' });
+      return emissionResult('FACTURA_GRATUITA', title('FACTURA_GRATUITA'), r, t);
+    },
     BOLETA_CLIENTES_VARIOS: async () => {
       const t = Date.now();
       const r = await emit({ cpeType: '03', series: 'B001', client: VARIOS_CLIENT, items: [ITEM], paymentMethod: 'CONTADO' });
@@ -245,6 +261,13 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
       const created = await batches.createDailySummary(company, { referenceDate: boleta.calculation.header.issueDate, cpeIds: [boleta.cpeId] }, certificate);
       const sent = await batches.send(company, created.batch.id, ctx);
       return batchResult('RESUMEN_DIARIO', title('RESUMEN_DIARIO'), await waitTicket(sent), t);
+    },
+    RESUMEN_GRATUITA: async () => {
+      const t = Date.now();
+      const boleta = await emit({ cpeType: '03', series: 'B001', client: DNI_CLIENT, items: [ITEM, gift('13', '15.00')], paymentMethod: 'CONTADO' }, false);
+      const created = await batches.createDailySummary(company, { referenceDate: boleta.calculation.header.issueDate, cpeIds: [boleta.cpeId] }, certificate);
+      const sent = await batches.send(company, created.batch.id, ctx);
+      return batchResult('RESUMEN_GRATUITA', title('RESUMEN_GRATUITA'), await waitTicket(sent), t);
     },
     RESUMEN_EXONERADA_VARIOS: async () => {
       const t = Date.now();
