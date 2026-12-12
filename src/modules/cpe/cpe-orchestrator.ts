@@ -69,6 +69,7 @@ export function mapCalculationToPrintableCpe(params: {
       lineExtensionAmount: Number(item.baseAmount),
       igvAmount: Number(item.igvAmount),
       totalAmount: Number(item.totalAmount),
+      free: item.isGratuitous || undefined,
     })),
     totals: {
       taxable: Number(calculation.totals.operacionesGravadas),

@@ -82,6 +82,41 @@ function creditNoteReference(doc: CpeDocumentEntity): SummaryLineInput['referenc
   return { documentType: '03', fullNumber: `${info.modifiedDocSeries}-${String(info.modifiedDocCorrelative).padStart(8, '0')}` };
 }
 
+const RETIRO_GRAVADO = new Set(['11', '12', '13', '14', '15', '16']);
+
+/**
+ * Desglose de las gratuitas (gravadas 11-16, exoneradas 21, inafectas 31-36) a partir de las líneas
+ * calculadas que se guardaron con el comprobante. Si el comprobante no las tiene, todo se trata como inafecto.
+ */
+export function freeBreakdown(doc: Pick<CpeDocumentEntity, 'operacionesGratuitas' | 'rawPayload'>): Pick<SummaryLineInput, 'gratuitasGravadas' | 'gratuitasExoneradas' | 'gratuitasInafectas' | 'igvGratuitas'> {
+  const items = (doc.rawPayload as { items?: Array<{ baseAmount?: string; igvAffectationCode?: string; isGratuitous?: boolean }> } | null)?.items;
+  if (doc.operacionesGratuitas === '0.00' || !Array.isArray(items)) {
+    return { gratuitasInafectas: doc.operacionesGratuitas };
+  }
+  let gravadas = 0;
+  let exoneradas = 0;
+  let inafectas = 0;
+  for (const item of items) {
+    if (!item.isGratuitous) continue;
+    const cents = Math.round(Number(item.baseAmount ?? 0) * 100);
+    if (RETIRO_GRAVADO.has(item.igvAffectationCode ?? '')) gravadas += cents;
+    else if (item.igvAffectationCode === '21') exoneradas += cents;
+    else inafectas += cents;
+  }
+  const total = Math.round(Number(doc.operacionesGratuitas) * 100);
+  // El total guardado manda: cualquier diferencia de redondeo se asigna al grupo inafecto.
+  inafectas += total - (gravadas + exoneradas + inafectas);
+  if (inafectas < 0) return { gratuitasInafectas: doc.operacionesGratuitas };
+  const fmt = (c: number) => (c / 100).toFixed(2);
+  return {
+    gratuitasGravadas: fmt(gravadas),
+    gratuitasExoneradas: fmt(exoneradas),
+    gratuitasInafectas: fmt(inafectas),
+    // IGV referencial a la tasa general; el resumen lo informa con la misma tasa que el gravado.
+    igvGratuitas: fmt(Math.round(gravadas * 0.18)),
+  };
+}
+
 function toSummaryLine(doc: CpeDocumentEntity, condition: SummaryLineInput['condition']): SummaryLineInput {
   const reference = doc.cpeType === '07' ? creditNoteReference(doc) : undefined;
   return {
@@ -96,6 +131,8 @@ function toSummaryLine(doc: CpeDocumentEntity, condition: SummaryLineInput['cond
     exoneradas: doc.operacionesExoneradas,
     inafectas: doc.operacionesInafectas,
     gratuitas: doc.operacionesGratuitas,
+    ...freeBreakdown(doc),
+    customerName: doc.clientName,
     igv: doc.montoIgv,
     reference: reference ?? undefined,
   };

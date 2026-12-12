@@ -138,7 +138,14 @@ se devuelven en el detalle y se imprimen en el PDF y el ticket (RS 193-2020/SUNA
 total, porque el sistema aún no maneja retenciones ni detracciones.
 
 `affectationType` admite `10` (gravado), `20` (exonerado) y `30` (inafecto), y se pueden mezclar en un mismo
-comprobante. Las operaciones gratuitas y la exportación aún no generan XML (422).
+comprobante. La exportación (`40`) y el IVAP (`17`) aún no generan XML (422).
+
+**Transferencias gratuitas** (bonificaciones, muestras, retiros): `11`-`16` (retiro gravado), `21` (exonerado) y
+`31`-`36` (inafecto). En `unitPrice` va el **valor referencial** (mayor a cero) y no se admiten descuentos. No se
+cobra nada: el valor va en `operacionesGratuitas` y no suma al total a pagar. En los retiros gravados el emisor asume
+el IGV del valor referencial, que se informa en `igvGratuitas` (no se cobra al cliente). El XML usa el tributo 9996
+GRA, precio referencial tipo 02 y la leyenda 1002; el PDF y el ticket marcan la línea como gratuita e imprimen
+"TRANSFERENCIA GRATUITA". Un comprobante solo gratuito tiene total 0.00.
 
 Boleta a clientes varios: `"client": { "docType": "0" }`. Sin `docNumber` ni `name` se usan `00000000` y
 `CLIENTES VARIOS`. Solo vale hasta S/ 700 (en dólares, convertido con `exchangeRate`); por encima, y en toda factura o
@@ -184,6 +191,11 @@ Las boletas y sus notas de crédito se informan a SUNAT en un **resumen diario**
 | POST | `/api/companies/:id/sunat/batches/:batchId/status` | igual que `send` |
 
 `cpe:void` lo tienen Titular, Administrador y Facturador.
+
+**Gratuitas en el resumen.** Hasta el 31/12/2026 se informan en un solo importe con el código 05. Desde el
+01/01/2027 SUNAT desactiva el 05 y exige el desglose 06 (gravadas), 07 (exoneradas) y 08 (inafectas), el IGV de las
+gratuitas gravadas (tributo 9996 con su tasa) y el nombre del adquiriente. El sistema elige el formato por la fecha de
+generación del resumen.
 
 ### Flujo
 

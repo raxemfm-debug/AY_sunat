@@ -49,10 +49,7 @@ function validateDocument(input: CpeDocumentInput, result: CpeDocumentCalculatio
   if (!result.items.length) throw new Error('El comprobante debe contener al menos un ítem.');
   const unsupported = result.items.find((item) => !(item.affectationType in TAX_SCHEMES));
   if (unsupported) {
-    throw new Error(`Afectación IGV ${unsupported.affectationType} aún no está implementada; no se generó XML. Se admiten 10 (gravado), 20 (exonerado) y 30 (inafecto), operaciones onerosas.`);
-  }
-  if (result.totals.operacionesGratuitas !== '0.00') {
-    throw new Error('Las operaciones gratuitas aún no están implementadas; no se generó XML.');
+    throw new Error(`Afectación IGV ${unsupported.affectationType} aún no está implementada; no se generó XML. Se admiten 10, 20 y 30 (onerosas) y las gratuitas 11-16, 21 y 31-36.`);
   }
 }
 
@@ -64,6 +61,10 @@ const TAX_SCHEMES: Record<string, { id: string; name: string; typeCode: string }
   '10': { id: '1000', name: 'IGV', typeCode: 'VAT' },
   '20': { id: '9997', name: 'EXO', typeCode: 'VAT' },
   '30': { id: '9998', name: 'INA', typeCode: 'FRE' },
+  // Transferencias gratuitas (Catálogo 05: 9996 GRA).
+  ...Object.fromEntries(
+    ['11', '12', '13', '14', '15', '16', '21', '31', '32', '33', '34', '35', '36'].map((code) => [code, { id: '9996', name: 'GRA', typeCode: 'FRE' }]),
+  ),
 };
 
 function taxScheme(code: keyof typeof TAX_SCHEMES | string): string {
@@ -132,6 +133,14 @@ function customerParty(input: CpeDocumentInput): string {
   </cac:Party></cac:AccountingCustomerParty>`;
 }
 
+/** Leyenda del Catálogo 52 para comprobantes con transferencias gratuitas. */
+export const FREE_TRANSFER_LEGEND = 'TRANSFERENCIA GRATUITA DE UN BIEN Y/O SERVICIO PRESTADO GRATUITAMENTE';
+
+function freeTransferNote(result: CpeDocumentCalculationResult): string {
+  if (result.totals.operacionesGratuitas === '0.00') return '';
+  return `\n  ${tag('cbc:Note', FREE_TRANSFER_LEGEND, ' languageLocaleID="1002"')}`;
+}
+
 function commonMetadata(input: CpeDocumentInput, result: CpeDocumentCalculationResult, profileId: string): string {
   const { header, totals } = result;
   return `  <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
@@ -141,7 +150,7 @@ function commonMetadata(input: CpeDocumentInput, result: CpeDocumentCalculationR
   ${tag('cbc:IssueDate', header.issueDate)}
   ${tag('cbc:IssueTime', input.issueTime ?? '00:00:00')}
   ${tag('cbc:InvoiceTypeCode', header.cpeType, ` listAgencyName="PE:SUNAT" listName="Tipo de Documento" listURI="${CATALOG.documentType}" listID="${profileId}" name="Tipo de Operacion"`)}
-  ${tag('cbc:Note', totals.totalEnLetras, ' languageLocaleID="1000"')}
+  ${tag('cbc:Note', totals.totalEnLetras, ' languageLocaleID="1000"')}${freeTransferNote(result)}
   ${tag('cbc:DocumentCurrencyCode', header.currency, ' listID="ISO 4217 Alpha" listName="Currency" listAgencyName="United Nations Economic Commission for Europe"')}`;
 }
 
@@ -153,6 +162,9 @@ function taxTotal(result: CpeDocumentCalculationResult): string {
   const subtotals: Array<[string, string, string]> = [];
   if (operacionesExoneradas !== '0.00') subtotals.push(['20', amount(operacionesExoneradas), '0.00']);
   if (operacionesInafectas !== '0.00') subtotals.push(['30', amount(operacionesInafectas), '0.00']);
+  if (result.totals.operacionesGratuitas !== '0.00') {
+    subtotals.push(['11', amount(result.totals.operacionesGratuitas), amount(result.totals.igvGratuitas ?? '0.00')]);
+  }
   if (operacionesGravadas !== '0.00' || montoIgv !== '0.00' || subtotals.length === 0) {
     subtotals.unshift(['10', amount(operacionesGravadas), amount(montoIgv)]);
   }
@@ -182,8 +194,10 @@ function legalMonetaryTotal(result: CpeDocumentCalculationResult): string {
 const LINE_PERCENT: Record<string, string> = { '10': '18.00', '20': '18.00', '30': '18.00' };
 
 function lineTax(item: CalculatedItem, currency: string): string {
-  return `    <cac:TaxTotal>${tag('cbc:TaxAmount', amount(item.igvAmount), ` currencyID="${currency}"`)}
-      <cac:TaxSubtotal>${tag('cbc:TaxableAmount', amount(item.baseAmount), ` currencyID="${currency}"`)}${tag('cbc:TaxAmount', amount(item.igvAmount), ` currencyID="${currency}"`)}
+  // En una línea gratuita el tributo informado es el IGV referencial (no cobrado) del retiro.
+  const tax = amount(item.isGratuitous ? item.referentialIgvAmount ?? '0.00' : item.igvAmount);
+  return `    <cac:TaxTotal>${tag('cbc:TaxAmount', tax, ` currencyID="${currency}"`)}
+      <cac:TaxSubtotal>${tag('cbc:TaxableAmount', amount(item.baseAmount), ` currencyID="${currency}"`)}${tag('cbc:TaxAmount', tax, ` currencyID="${currency}"`)}
         <cac:TaxCategory>${tag('cbc:Percent', LINE_PERCENT[item.affectationType] ?? '18.00')}${tag('cbc:TaxExemptionReasonCode', item.affectationType, ` listAgencyName="PE:SUNAT" listName="Afectacion del IGV" listURI="${CATALOG.igvAffectation}"`)}
           ${taxScheme(item.affectationType)}
         </cac:TaxCategory></cac:TaxSubtotal>
@@ -202,10 +216,10 @@ function invoiceLine(item: CalculatedItem, index: number, currency: string): str
     ${tag('cbc:ID', index)}
     ${tag('cbc:InvoicedQuantity', item.quantity, ` unitCode="${escapeXml(item.unitCode)}"`)}
     ${tag('cbc:LineExtensionAmount', amount(item.baseAmount), ` currencyID="${currency}"`)}
-    <cac:PricingReference><cac:AlternativeConditionPrice>${tag('cbc:PriceAmount', amount(item.unitPrice), ` currencyID="${currency}"`)}${tag('cbc:PriceTypeCode', '01', ` listName="Tipo de Precio" listAgencyName="PE:SUNAT" listURI="${CATALOG.priceType}"`)}</cac:AlternativeConditionPrice></cac:PricingReference>
+    <cac:PricingReference><cac:AlternativeConditionPrice>${tag('cbc:PriceAmount', amount(item.isGratuitous ? item.unitValue : item.unitPrice), ` currencyID="${currency}"`)}${tag('cbc:PriceTypeCode', item.isGratuitous ? '02' : '01', ` listName="Tipo de Precio" listAgencyName="PE:SUNAT" listURI="${CATALOG.priceType}"`)}</cac:AlternativeConditionPrice></cac:PricingReference>
 ${lineTax(item, currency)}
 ${lineItem(item)}
-    <cac:Price>${tag('cbc:PriceAmount', amount(item.unitValue), ` currencyID="${currency}"`)}</cac:Price>
+    <cac:Price>${tag('cbc:PriceAmount', amount(item.isGratuitous ? '0.00' : item.unitValue), ` currencyID="${currency}"`)}</cac:Price>
   </cac:InvoiceLine>`;
 }
 

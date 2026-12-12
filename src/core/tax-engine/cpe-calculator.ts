@@ -1,7 +1,7 @@
 import { Decimal } from 'decimal.js';
 import { CpeDocumentCalculationResult, CpeDocumentInput, CalculatedItem, IgvAffectationCode } from './types.js';
 import { getTaxConfigForYear, getTaxRegimeConfig } from './tax-config.js';
-import { UNIDENTIFIED_CLIENT_MAX_PEN, validateCpeInput } from './validators.js';
+import { UNIDENTIFIED_CLIENT_MAX_PEN, isGratuitousAffectation, validateCpeInput } from './validators.js';
 import { numberToWordsPeru } from './number-to-words.js';
 
 Decimal.set({ precision: 24, rounding: Decimal.ROUND_HALF_UP });
@@ -21,7 +21,7 @@ function calculateItem(item: CpeDocumentInput['items'][number]): CalculatedItem 
   const explicitDiscount = new Decimal(item.discountAmount ?? 0);
   const isExonerated = item.affectationType.startsWith('2');
   const isInafect = item.affectationType.startsWith('3') || item.affectationType === '40';
-  const isGratuitous = item.affectationType.endsWith('1') || ['12', '13', '14', '16', '21', '31', '32', '33', '34', '35', '36'].includes(item.affectationType);
+  const isGratuitous = isGratuitousAffectation(item.affectationType);
   const hasIgv = !isExonerated && !isInafect && item.affectationType !== '40';
 
   let unitValue: Decimal;
@@ -46,7 +46,10 @@ function calculateItem(item: CpeDocumentInput['items'][number]): CalculatedItem 
   const igvAmount = isGratuitous || !hasIgv ? ZERO : roundMoney(baseAmount.mul(IGV_RATE));
   const totalAmount = isGratuitous ? ZERO : roundMoney(baseAmount.plus(igvAmount));
 
-  const valueReferenceGratuitous = isGratuitous ? roundMoney(baseAmount.plus(hasIgv ? baseAmount.mul(IGV_RATE) : ZERO)).toFixed(2) : undefined;
+  // Transferencia gratuita: no se cobra nada. Se informa el valor referencial (sin IGV) y, si el
+  // retiro está gravado (11-16), el IGV que corresponde a ese valor y que asume el emisor.
+  const valueReferenceGratuitous = isGratuitous ? baseAmount.toFixed(2) : undefined;
+  const referentialIgvAmount = isGratuitous ? roundMoney(hasIgv ? baseAmount.mul(IGV_RATE) : ZERO).toFixed(2) : undefined;
 
   return {
     id: item.id,
@@ -63,6 +66,7 @@ function calculateItem(item: CpeDocumentInput['items'][number]): CalculatedItem 
     affectationType: item.affectationType as IgvAffectationCode,
     isGratuitous,
     valueReferenceGratuitous,
+    referentialIgvAmount,
   };
 }
 
@@ -83,6 +87,7 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
   let operacionesExoneradas = ZERO;
   let operacionesInafectas = ZERO;
   let operacionesGratuitas = ZERO;
+  let igvGratuitas = ZERO;
   let totalDescuentos = ZERO;
   let montoIgv = ZERO;
   let totalOperaciones = ZERO;
@@ -91,6 +96,7 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
     const affectation = item.affectationType;
     if (item.isGratuitous) {
       operacionesGratuitas = operacionesGratuitas.plus(item.valueReferenceGratuitous ?? 0);
+      igvGratuitas = igvGratuitas.plus(item.referentialIgvAmount ?? 0);
     } else if (affectation.startsWith('2')) {
       operacionesExoneradas = operacionesExoneradas.plus(item.baseAmount);
     } else if (affectation.startsWith('3') || affectation === '40') {
@@ -135,6 +141,7 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
     operacionesExoneradas: roundMoney(operacionesExoneradas).toFixed(2),
     operacionesInafectas: roundMoney(operacionesInafectas).toFixed(2),
     operacionesGratuitas: roundMoney(operacionesGratuitas).toFixed(2),
+    igvGratuitas: roundMoney(igvGratuitas).toFixed(2),
     totalDescuentos: roundMoney(totalDescuentos.plus(descuentoGlobal)).toFixed(2),
     descuentoGlobal: descuentoGlobal.toFixed(2),
     montoIgv: roundMoney(montoIgv).toFixed(2),
