@@ -287,7 +287,7 @@ function generateCreditNote(
   ${tag('cbc:ID', result.header.fullNumber)}
   ${tag('cbc:IssueDate', result.header.issueDate)}
   ${tag('cbc:IssueTime', input.issueTime ?? '00:00:00')}
-  ${tag('cbc:Note', result.totals.totalEnLetras, ' languageLocaleID="1000"')}
+  ${tag('cbc:Note', result.totals.totalEnLetras, ' languageLocaleID="1000"')}${freeTransferNote(result)}
   ${tag('cbc:DocumentCurrencyCode', currency, ' listID="ISO 4217 Alpha" listName="Currency" listAgencyName="United Nations Economic Commission for Europe"')}`;
   const discrepancy = `  <cac:DiscrepancyResponse>${tag('cbc:ReferenceID', modifiedNumber)}${tag('cbc:ResponseCode', info.discrepancyCode, ` listAgencyName="PE:SUNAT" listName="Tipo de nota de credito" listURI="${CATALOG.creditNoteReason}"`)}${tag('cbc:Description', info.discrepancyReason)}</cac:DiscrepancyResponse>`;
   const billing = `  <cac:BillingReference><cac:InvoiceDocumentReference>${tag('cbc:ID', modifiedNumber)}${tag('cbc:DocumentTypeCode', info.modifiedDocType, ` listAgencyName="PE:SUNAT" listName="Tipo de Documento" listURI="${CATALOG.documentType}"`)}</cac:InvoiceDocumentReference></cac:BillingReference>`;

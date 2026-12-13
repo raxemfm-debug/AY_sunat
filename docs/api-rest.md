@@ -147,6 +147,10 @@ el IGV del valor referencial, que se informa en `igvGratuitas` (no se cobra al c
 GRA, precio referencial tipo 02 y la leyenda 1002; el PDF y el ticket marcan la línea como gratuita e imprimen
 "TRANSFERENCIA GRATUITA". Un comprobante solo gratuito tiene total 0.00.
 
+Las **notas de crédito** de un comprobante con gratuitas repiten las líneas que corrigen con su mismo `affectationType`
+y valor referencial: la anulación total (`01`) incluye los obsequios y devuelve solo lo cobrado; una devolución solo
+de un obsequio (`07`) tiene total 0.00. La nota lleva la leyenda 1002 cuando tiene alguna línea gratuita.
+
 Boleta a clientes varios: `"client": { "docType": "0" }`. Sin `docNumber` ni `name` se usan `00000000` y
 `CLIENTES VARIOS`. Solo vale hasta S/ 700 (en dólares, convertido con `exchangeRate`); por encima, y en toda factura o
 nota de crédito de factura, responde 422. El nombre del cliente debe tener al menos 3 caracteres.
