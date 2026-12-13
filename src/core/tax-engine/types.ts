@@ -22,6 +22,15 @@ export type IgvAffectationCode =
   | '30' | '31' | '32' | '33' | '34' | '35' | '36'
   | '40'; // Exportación
 
+/**
+ * Catálogo 51: tipos de operación de exportación.
+ * 0200 bienes; 0201-0208 servicios (0201 en el país, 0202 hospedaje a no domiciliados, 0203 transporte de navieras,
+ * 0204 naves y aeronaves de bandera extranjera, 0205 paquete turístico, 0206 complementarios al transporte de carga,
+ * 0207 energía eléctrica a la ZED, 0208 parcialmente en el extranjero).
+ */
+export type ExportOperationType = '0200' | '0201' | '0202' | '0203' | '0204' | '0205' | '0206' | '0207' | '0208';
+export const EXPORT_OPERATION_TYPES: readonly ExportOperationType[] = ['0200', '0201', '0202', '0203', '0204', '0205', '0206', '0207', '0208'];
+
 // Catálogo 09: Tipos de Nota de Crédito Electrónica
 export type CreditNoteTypeCode =
   | '01' | '02' | '03' | '04' | '05' | '06' | '07'
@@ -82,6 +91,8 @@ export interface ClientProfile {
   name: string;
   address?: string;
   email?: string;
+  /** País del adquirente (ISO 3166-1 alfa-2), p. ej. en una exportación a un no domiciliado. */
+  countryCode?: string;
 }
 
 export interface ItemCalculationInput {
@@ -125,6 +136,8 @@ export interface CpeTotals {
   operacionesGratuitas: string;
   /** IGV de los retiros gravados gratuitos (11-16); no se cobra al cliente. */
   igvGratuitas?: string;
+  /** Valor de venta de las exportaciones (afectación 40, tributo 9995 EXP). Sin IGV. */
+  operacionesExportacion?: string;
   totalDescuentos: string;
   descuentoGlobal: string;
   montoIgv: string;
@@ -165,6 +178,16 @@ export interface CpeDocumentInput {
   globalDiscountAmount?: number | string;
   items: ItemCalculationInput[];
   creditNoteInfo?: CreditNoteSpecificData;
+  /**
+   * Tipo de operación de una factura de exportación (todas sus líneas con afectación 40).
+   * Si se omite y las líneas son 40, se usa 0200 (exportación de bienes). No aplica a notas de crédito.
+   */
+  operationType?: ExportOperationType;
+  /**
+   * País (ISO 3166-1 alfa-2, distinto de PE) donde se usa o aprovecha el servicio exportado.
+   * Obligatorio en 0201 y 0208 (SUNAT 3098/3099).
+   */
+  serviceUseCountry?: string;
 }
 
 export interface CpeDocumentCalculationResult {

@@ -69,6 +69,8 @@ export interface CpeDocumentEntity {
   operacionesExoneradas: string;
   operacionesInafectas: string;
   operacionesGratuitas: string;
+  /** Valor de venta de las exportaciones (afectación 40). */
+  operacionesExportacion: string;
   totalDescuentos: string;
   montoIgv: string;
   subtotal: string;
@@ -169,6 +171,7 @@ export interface CreateCpeDocumentDto {
   operacionesExoneradas?: string;
   operacionesInafectas?: string;
   operacionesGratuitas?: string;
+  operacionesExportacion?: string;
   totalDescuentos?: string;
   montoIgv: string;
   subtotal: string;

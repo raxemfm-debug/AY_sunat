@@ -34,6 +34,7 @@ interface CpeDocumentRow extends QueryResultRow {
   operaciones_exoneradas: string;
   operaciones_inafectas: string;
   operaciones_gratuitas: string;
+  operaciones_exportacion: string;
   total_descuentos: string;
   monto_igv: string;
   subtotal: string;
@@ -73,7 +74,8 @@ const DOCUMENT_COLUMNS = `id::text AS id, company_id::text AS company_id, cpe_ty
   exchange_rate::text AS exchange_rate, payment_method, client_doc_type, client_doc_number, client_name,
   client_address, client_email, operaciones_gravadas::text AS operaciones_gravadas,
   operaciones_exoneradas::text AS operaciones_exoneradas, operaciones_inafectas::text AS operaciones_inafectas,
-  operaciones_gratuitas::text AS operaciones_gratuitas, total_descuentos::text AS total_descuentos,
+  operaciones_gratuitas::text AS operaciones_gratuitas,
+  operaciones_exportacion::text AS operaciones_exportacion, total_descuentos::text AS total_descuentos,
   monto_igv::text AS monto_igv, subtotal::text AS subtotal, total_pagar::text AS total_pagar, total_letras,
   pending_amount::text AS pending_amount, installments,
   status, sunat_response_code, sunat_description, xml_hash,
@@ -106,6 +108,7 @@ function mapDocument(row: CpeDocumentRow): CpeDocumentEntity {
     operacionesExoneradas: row.operaciones_exoneradas,
     operacionesInafectas: row.operaciones_inafectas,
     operacionesGratuitas: row.operaciones_gratuitas,
+    operacionesExportacion: row.operaciones_exportacion,
     totalDescuentos: row.total_descuentos,
     montoIgv: row.monto_igv,
     subtotal: row.subtotal,
@@ -167,9 +170,10 @@ export class PostgresCpeRepository implements ICpeRepository {
               issue_time, currency, exchange_rate, payment_method, client_doc_type, client_doc_number,
               client_name, client_address, client_email, operaciones_gravadas, operaciones_exoneradas,
               operaciones_inafectas, operaciones_gratuitas, total_descuentos, monto_igv, subtotal,
-              total_pagar, total_letras, status, xml_hash, raw_payload, pending_amount, installments)
+              total_pagar, total_letras, status, xml_hash, raw_payload, pending_amount, installments,
+              operaciones_exportacion)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-              $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+              $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
            RETURNING ${DOCUMENT_COLUMNS}`,
           [
             documentDto.companyId,
@@ -201,6 +205,7 @@ export class PostgresCpeRepository implements ICpeRepository {
             JSON.stringify(documentDto.rawPayload ?? {}),
             documentDto.pendingAmount ?? null,
             documentDto.installments?.length ? JSON.stringify(documentDto.installments) : null,
+            documentDto.operacionesExportacion || '0.00',
           ],
         );
         const document = mapDocument(documentResult.rows[0]);

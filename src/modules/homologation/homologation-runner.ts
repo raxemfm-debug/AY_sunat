@@ -27,6 +27,8 @@ export const HOMOLOGATION_CASES: ReadonlyArray<{ id: HomologationCaseId; title: 
   { id: 'FACTURA_USD', title: 'Factura en dólares con tipo de cambio' },
   { id: 'FACTURA_EXONERADA_INAFECTA', title: 'Factura con ítems gravado, exonerado e inafecto' },
   { id: 'FACTURA_GRATUITA', title: 'Factura con venta gravada y bonificaciones gratuitas (15, 21 y 31)' },
+  { id: 'FACTURA_EXPORTACION', title: 'Factura de exportación de bienes (0200) en dólares a un no domiciliado' },
+  { id: 'FACTURA_EXPORTACION_SERVICIO', title: 'Factura de exportación de servicios parcialmente en el extranjero (0208), con país de uso' },
   { id: 'BOLETA_DNI', title: 'Boleta con cliente DNI (envío individual)' },
   { id: 'BOLETA_CLIENTES_VARIOS', title: 'Boleta a clientes varios, sin documento (hasta S/ 700)' },
   { id: 'BOLETA_GRATUITA', title: 'Boleta con venta gravada y obsequios gratuitos (13 y 33), envío individual' },
@@ -35,6 +37,7 @@ export const HOMOLOGATION_CASES: ReadonlyArray<{ id: HomologationCaseId; title: 
   { id: 'NC_FACTURA_GRATUITA', title: 'Nota de crédito de la factura con gratuitas: anulación, incluidas las bonificaciones' },
   { id: 'NC_GRATUITA_PARCIAL', title: 'Nota de crédito de la factura con gratuitas: devolución solo de un obsequio (total 0.00)' },
   { id: 'NC_BOLETA_GRATUITA', title: 'Nota de crédito de la boleta con gratuitas: anulación' },
+  { id: 'NC_EXPORTACION', title: 'Nota de crédito de la factura de exportación: devolución de parte de la mercadería' },
   { id: 'RESUMEN_DIARIO', title: 'Resumen diario (RC) de una boleta' },
   // El beta rechaza hoy el código 05 (2256) y aún no reconoce 06-08 en el Catálogo 11: rige desde el 01/01/2027.
   { id: 'RESUMEN_GRATUITA', title: 'Resumen diario (RC) de una boleta con un retiro gratuito gravado (13)', availableFrom: '2027-01-01' },
@@ -60,6 +63,10 @@ const ITEM: ItemCalculationInput = {
   priceIncludesIgv: true,
   affectationType: '10',
 };
+/** Adquirente no domiciliado: documento tributario de su país (tipo 0), sin RUC. */
+const FOREIGN_CLIENT: ClientProfile = { docType: '0', docNumber: 'US-99887766', name: 'ACME IMPORTS LLC', address: '100 MAIN STREET, MIAMI FL', countryCode: 'US' };
+const EXPORT_GOODS_ITEM: ItemCalculationInput = { code: 'EXP-001', description: 'CAFE ORGANICO EN GRANO, SACO 60 KG', quantity: '10', unitCode: 'NIU', unitPrice: '250.00', priceIncludesIgv: false, affectationType: '40' };
+const EXPORT_SERVICE_ITEM: ItemCalculationInput = { code: 'EXP-SRV', description: 'SERVICIO DE CONSULTORIA PRESTADO PARCIALMENTE EN EL EXTRANJERO', quantity: '1', unitCode: 'ZZ', unitPrice: '1500.00', priceIncludesIgv: false, affectationType: '40' };
 const FREE_INVOICE_ITEMS: ItemCalculationInput[] = [ITEM, gift('15', '20.00'), gift('21', '10.00'), gift('31', '5.00')];
 const FREE_RECEIPT_ITEMS: ItemCalculationInput[] = [ITEM, gift('13', '15.00'), gift('33', '8.00')];
 
@@ -208,7 +215,7 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
     }
     return base;
   };
-  const modifies = (modifiedDocType: '01' | '03', base: EmitCpeResult, discrepancyCode: '01' | '07', discrepancyReason: string) => ({
+  const modifies = (modifiedDocType: '01' | '03', base: EmitCpeResult, discrepancyCode: '01' | '07' | '11', discrepancyReason: string) => ({
     modifiedDocType, modifiedDocSeries: base.fullNumber.split('-')[0], modifiedDocCorrelative: Number(base.fullNumber.split('-')[1]), discrepancyCode, discrepancyReason,
   });
 
@@ -242,6 +249,20 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
       const r = await emit({ cpeType: '01', series: 'F001', client: RUC_CLIENT, items: FREE_INVOICE_ITEMS, paymentMethod: 'CONTADO' });
       emitted.set('FACTURA_GRATUITA', r);
       return emissionResult('FACTURA_GRATUITA', title('FACTURA_GRATUITA'), r, t);
+    },
+    FACTURA_EXPORTACION: async () => {
+      const t = Date.now();
+      const r = await emit({ cpeType: '01', series: 'F001', client: FOREIGN_CLIENT, items: [EXPORT_GOODS_ITEM], paymentMethod: 'CONTADO', currency: 'USD', exchangeRate: '3.750', operationType: '0200' });
+      emitted.set('FACTURA_EXPORTACION', r);
+      return emissionResult('FACTURA_EXPORTACION', title('FACTURA_EXPORTACION'), r, t);
+    },
+    FACTURA_EXPORTACION_SERVICIO: async () => {
+      const t = Date.now();
+      const r = await emit({
+        cpeType: '01', series: 'F001', client: FOREIGN_CLIENT, items: [EXPORT_SERVICE_ITEM], paymentMethod: 'CONTADO', currency: 'USD', exchangeRate: '3.750',
+        operationType: '0208', serviceUseCountry: 'US',
+      });
+      return emissionResult('FACTURA_EXPORTACION_SERVICIO', title('FACTURA_EXPORTACION_SERVICIO'), r, t);
     },
     BOLETA_CLIENTES_VARIOS: async () => {
       const t = Date.now();
@@ -297,6 +318,15 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
       const base = accepted('BOLETA_GRATUITA');
       const r = await emit({ cpeType: '07', series: 'BC01', client: DNI_CLIENT, items: FREE_RECEIPT_ITEMS, paymentMethod: 'CONTADO', creditNoteInfo: modifies('03', base, '01', 'ANULACION DE LA OPERACION') });
       return emissionResult('NC_BOLETA_GRATUITA', title('NC_BOLETA_GRATUITA'), r, t);
+    },
+    NC_EXPORTACION: async () => {
+      const t = Date.now();
+      const base = accepted('FACTURA_EXPORTACION');
+      const r = await emit({
+        cpeType: '07', series: 'FC01', client: FOREIGN_CLIENT, items: [{ ...EXPORT_GOODS_ITEM, quantity: '2' }], paymentMethod: 'CONTADO', currency: 'USD', exchangeRate: '3.750',
+        creditNoteInfo: modifies('01', base, '07', 'DEVOLUCION DE DOS SACOS'),
+      });
+      return emissionResult('NC_EXPORTACION', title('NC_EXPORTACION'), r, t);
     },
     RESUMEN_DIARIO: async () => {
       const t = Date.now();

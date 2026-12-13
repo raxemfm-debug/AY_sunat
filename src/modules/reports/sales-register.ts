@@ -37,12 +37,15 @@ export interface SalesRegisterRow {
   taxableBase: string;
   exonerated: string;
   unaffected: string;
+  /** Valor facturado de la exportación (afectación 40). */
+  exported: string;
   igv: string;
   total: string;
   /** Los mismos importes en soles (con el tipo de cambio del comprobante). */
   taxableBasePen: string;
   exoneratedPen: string;
   unaffectedPen: string;
+  exportedPen: string;
   igvPen: string;
   totalPen: string;
   status: CpeDocumentEntity["status"];
@@ -56,6 +59,7 @@ export interface SalesTotals {
   taxableBase: string;
   exonerated: string;
   unaffected: string;
+  exported: string;
   igv: string;
   total: string;
 }
@@ -89,14 +93,15 @@ export function modifiedRefFromPayload(doc: CpeDocumentEntity): ModifiedDocument
   return { cpeType: info.modifiedDocType, series: info.modifiedDocSeries, correlative: Number(info.modifiedDocCorrelative) };
 }
 
-function emptyTotals(): { documents: number; b: Decimal; e: Decimal; u: Decimal; i: Decimal; t: Decimal } {
-  return { documents: 0, b: ZERO, e: ZERO, u: ZERO, i: ZERO, t: ZERO };
+function emptyTotals(): { documents: number; b: Decimal; e: Decimal; u: Decimal; x: Decimal; i: Decimal; t: Decimal } {
+  return { documents: 0, b: ZERO, e: ZERO, u: ZERO, x: ZERO, i: ZERO, t: ZERO };
 }
 const presentTotals = (acc: ReturnType<typeof emptyTotals>): SalesTotals => ({
   documents: acc.documents,
   taxableBase: money(acc.b),
   exonerated: money(acc.e),
   unaffected: money(acc.u),
+  exported: money(acc.x),
   igv: money(acc.i),
   total: money(acc.t),
 });
@@ -132,6 +137,7 @@ export function buildSalesRegister(
     const b = amount(doc.operacionesGravadas);
     const e = amount(doc.operacionesExoneradas);
     const u = amount(doc.operacionesInafectas);
+    const x = amount(doc.operacionesExportacion ?? "0.00");
     const i = amount(doc.montoIgv);
     const t = amount(doc.totalPagar);
     const modified = doc.cpeType === "07" ? modifiedRefFromPayload(doc) : undefined;
@@ -154,11 +160,13 @@ export function buildSalesRegister(
       taxableBase: money(b),
       exonerated: money(e),
       unaffected: money(u),
+      exported: money(x),
       igv: money(i),
       total: money(t),
       taxableBasePen: money(b.mul(rate)),
       exoneratedPen: money(e.mul(rate)),
       unaffectedPen: money(u.mul(rate)),
+      exportedPen: money(x.mul(rate)),
       igvPen: money(i.mul(rate)),
       totalPen: money(t.mul(rate)),
       status: doc.status,
@@ -179,6 +187,7 @@ export function buildSalesRegister(
       acc.b = acc.b.plus(row.taxableBasePen);
       acc.e = acc.e.plus(row.exoneratedPen);
       acc.u = acc.u.plus(row.unaffectedPen);
+      acc.x = acc.x.plus(row.exportedPen);
       acc.i = acc.i.plus(row.igvPen);
       acc.t = acc.t.plus(row.totalPen);
     }
@@ -219,6 +228,7 @@ export function salesToRvieLines(register: SalesRegister, company: { ruc: string
     igvAmount: row.igv,
     exoneratedAmount: row.exonerated,
     inaffectedAmount: row.unaffected,
+    exportBase: row.exported,
     totalAmount: row.total,
     currency: row.currency,
     exchangeRate: row.exchangeRate,
@@ -243,6 +253,7 @@ export const SALES_CSV_COLUMNS: CsvColumn<SalesRegisterRow>[] = [
   { header: "Base gravada", value: (r) => r.taxableBase, numeric: true },
   { header: "Exonerado", value: (r) => r.exonerated, numeric: true },
   { header: "Inafecto", value: (r) => r.unaffected, numeric: true },
+  { header: "Exportación", value: (r) => r.exported, numeric: true },
   { header: "IGV", value: (r) => r.igv, numeric: true },
   { header: "Total", value: (r) => r.total, numeric: true },
   { header: "Base gravada S/", value: (r) => r.taxableBasePen, numeric: true },

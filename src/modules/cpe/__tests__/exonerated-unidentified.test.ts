@@ -80,11 +80,14 @@ describe('Exoneradas (20) e inafectas (30)', () => {
     expect(xml).toMatch(/>9997<\/cbc:ID><cbc:Name>EXO</);
   });
 
-  it('rechaza con un mensaje claro las afectaciones que aún no genera (IVAP, exportación)', () => {
-    for (const code of ['17', '40'] as const) {
-      const input = doc({ items: [item(code, '100.00')] });
-      expect(() => generateUblXml(calculateCpe(input), input)).toThrow(/aún no está implementada/);
-    }
+  it('rechaza con un mensaje claro la afectación que aún no genera (IVAP)', () => {
+    const input = doc({ items: [item('17', '100.00')] });
+    expect(() => generateUblXml(calculateCpe(input), input)).toThrow(/aún no está implementada/);
+  });
+
+  it('una exportación (40) a un cliente con RUC se rechaza antes de generar el XML (SUNAT 2800)', () => {
+    const input = doc({ items: [item('40', '100.00')] });
+    expect(() => calculateCpe(input)).toThrow(/no admite cliente con RUC/);
   });
 
   it('el resumen diario informa exoneradas (02) e inafectas (03) de la boleta', () => {

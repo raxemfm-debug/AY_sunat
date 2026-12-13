@@ -138,7 +138,30 @@ se devuelven en el detalle y se imprimen en el PDF y el ticket (RS 193-2020/SUNA
 total, porque el sistema aún no maneja retenciones ni detracciones.
 
 `affectationType` admite `10` (gravado), `20` (exonerado) y `30` (inafecto), y se pueden mezclar en un mismo
-comprobante. La exportación (`40`) y el IVAP (`17`) aún no generan XML (422).
+comprobante. El IVAP (`17`) aún no genera XML (422).
+
+**Exportación** (`40`, tributo 9995 EXP, sin IGV): solo en factura y en su nota de crédito, con **todas** las líneas
+en `40` (no se mezcla con ventas internas ni gratuitas) y sin descuento global. El valor va en
+`operacionesExportacion` (campo 14 del RVIE y casilla 106 del 621).
+
+```json
+{
+  "cpeType": "01", "series": "F001", "currency": "USD", "exchangeRate": "3.750", "paymentMethod": "CONTADO",
+  "operationType": "0200",
+  "client": { "docType": "0", "docNumber": "US-99887766", "name": "ACME IMPORTS LLC", "address": "100 MAIN ST, MIAMI", "countryCode": "US" },
+  "items": [{ "description": "Café en grano", "quantity": 10, "unitPrice": "250.00", "priceIncludesIgv": false, "affectationType": "40" }]
+}
+```
+
+- `operationType` (Catálogo 51): `0200` bienes (por defecto si todas las líneas son 40), `0201` servicios prestados
+  en el país a no domiciliados y `0208` servicios prestados parcialmente en el extranjero. `0202`-`0207` responden
+  422: exigen datos que aún no se generan (p. ej. los del huésped en hospedaje, SUNAT 3136).
+- `serviceUseCountry`: país (ISO 3166-1 de 2 letras, distinto de `PE`) donde se usa el servicio; obligatorio en
+  `0201` y `0208`, no se admite en `0200`.
+- El adquirente no puede tener RUC: documento tributario del no domiciliado (`docType` `0`, hasta 15 letras, dígitos
+  o guiones) o pasaporte (`7`), con nombre. `client.countryCode` (ISO de 2 letras) es opcional.
+- La nota de crédito (`07` o `11` ajuste de exportación) repite las líneas `40` y no lleva `operationType` ni
+  `serviceUseCountry`: los toma de la factura.
 
 **Transferencias gratuitas** (bonificaciones, muestras, retiros): `11`-`16` (retiro gravado), `21` (exonerado) y
 `31`-`36` (inafecto). En `unitPrice` va el **valor referencial** (mayor a cero) y no se admiten descuentos. No se
@@ -153,7 +176,7 @@ de un obsequio (`07`) tiene total 0.00. La nota lleva la leyenda 1002 cuando tie
 
 Boleta a clientes varios: `"client": { "docType": "0" }`. Sin `docNumber` ni `name` se usan `00000000` y
 `CLIENTES VARIOS`. Solo vale hasta S/ 700 (en dólares, convertido con `exchangeRate`); por encima, y en toda factura o
-nota de crédito de factura, responde 422. El nombre del cliente debe tener al menos 3 caracteres.
+nota de crédito de factura (salvo la exportación a un no domiciliado identificado), responde 422. El nombre del cliente debe tener al menos 3 caracteres.
 
 ### Compras (RCE)
 

@@ -1,7 +1,7 @@
 import { Decimal } from 'decimal.js';
 import { CpeDocumentCalculationResult, CpeDocumentInput, CalculatedItem, IgvAffectationCode } from './types.js';
 import { getTaxConfigForYear, getTaxRegimeConfig } from './tax-config.js';
-import { UNIDENTIFIED_CLIENT_MAX_PEN, isGratuitousAffectation, validateCpeInput } from './validators.js';
+import { UNIDENTIFIED_CLIENT_MAX_PEN, isGratuitousAffectation, resolveOperationType, validateCpeInput } from './validators.js';
 import { numberToWordsPeru } from './number-to-words.js';
 
 Decimal.set({ precision: 24, rounding: Decimal.ROUND_HALF_UP });
@@ -20,9 +20,10 @@ function calculateItem(item: CpeDocumentInput['items'][number]): CalculatedItem 
   const discountPercentage = new Decimal(item.discountPercentage ?? 0).div(100);
   const explicitDiscount = new Decimal(item.discountAmount ?? 0);
   const isExonerated = item.affectationType.startsWith('2');
-  const isInafect = item.affectationType.startsWith('3') || item.affectationType === '40';
+  const isInafect = item.affectationType.startsWith('3');
+  const isExport = item.affectationType === '40';
   const isGratuitous = isGratuitousAffectation(item.affectationType);
-  const hasIgv = !isExonerated && !isInafect && item.affectationType !== '40';
+  const hasIgv = !isExonerated && !isInafect && !isExport;
 
   let unitValue: Decimal;
   let unitPrice: Decimal;
@@ -88,6 +89,7 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
   let operacionesInafectas = ZERO;
   let operacionesGratuitas = ZERO;
   let igvGratuitas = ZERO;
+  let operacionesExportacion = ZERO;
   let totalDescuentos = ZERO;
   let montoIgv = ZERO;
   let totalOperaciones = ZERO;
@@ -99,7 +101,9 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
       igvGratuitas = igvGratuitas.plus(item.referentialIgvAmount ?? 0);
     } else if (affectation.startsWith('2')) {
       operacionesExoneradas = operacionesExoneradas.plus(item.baseAmount);
-    } else if (affectation.startsWith('3') || affectation === '40') {
+    } else if (affectation === '40') {
+      operacionesExportacion = operacionesExportacion.plus(item.baseAmount);
+    } else if (affectation.startsWith('3')) {
       operacionesInafectas = operacionesInafectas.plus(item.baseAmount);
     } else {
       operacionesGravadas = operacionesGravadas.plus(item.baseAmount);
@@ -111,7 +115,9 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
 
   const descuentoGlobal = roundMoney(new Decimal(input.globalDiscountAmount ?? 0));
   const totalPagar = roundMoney(totalOperaciones.minus(descuentoGlobal));
-  const subTotal = roundMoney(operacionesGravadas.plus(operacionesExoneradas).plus(operacionesInafectas).minus(descuentoGlobal));
+  const subTotal = roundMoney(
+    operacionesGravadas.plus(operacionesExoneradas).plus(operacionesInafectas).plus(operacionesExportacion).minus(descuentoGlobal),
+  );
   const config = getTaxConfigForYear(year);
 
   if (input.cpeType === '03' && input.client.docType === '0') {
@@ -142,6 +148,7 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
     operacionesInafectas: roundMoney(operacionesInafectas).toFixed(2),
     operacionesGratuitas: roundMoney(operacionesGratuitas).toFixed(2),
     igvGratuitas: roundMoney(igvGratuitas).toFixed(2),
+    operacionesExportacion: roundMoney(operacionesExportacion).toFixed(2),
     totalDescuentos: roundMoney(totalDescuentos.plus(descuentoGlobal)).toFixed(2),
     descuentoGlobal: descuentoGlobal.toFixed(2),
     montoIgv: roundMoney(montoIgv).toFixed(2),
@@ -166,7 +173,10 @@ export function calculateCpe(input: CpeDocumentInput): CpeDocumentCalculationRes
     totals,
     sunatXmlReadyPayload: {
       customizationID: '2.0',
-      profileID: '0101', // Catálogo 17: Factura de venta interna
+      // Catálogo 51: 0101 venta interna o 0200-0208 exportación. La nota de crédito no lo informa.
+      profileID: resolveOperationType(input),
+      ...(input.serviceUseCountry ? { serviceUseCountry: input.serviceUseCountry.trim().toUpperCase() } : {}),
+      ...(input.client.countryCode ? { clientCountryCode: input.client.countryCode } : {}),
       id: `${input.series}-${paddedCorrelative}`,
       issueDate: input.issueDate,
       issueTime: input.issueTime ?? '00:00:00',

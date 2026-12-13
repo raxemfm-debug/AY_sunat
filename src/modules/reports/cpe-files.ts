@@ -41,6 +41,7 @@ export function printableFromStored(company: CompanyEntity, doc: CpeDocumentEnti
       documentNumber: doc.clientDocNumber,
       name: doc.clientName,
       address: doc.clientAddress,
+      countryCode: clientCountryFromPayload(doc),
     },
     lines: [...items]
       .sort((a, b) => a.lineNumber - b.lineNumber)
@@ -67,6 +68,7 @@ export function printableFromStored(company: CompanyEntity, doc: CpeDocumentEnti
       exempt: Number(doc.operacionesExoneradas),
       unaffected: Number(doc.operacionesInafectas),
       free: Number(doc.operacionesGratuitas),
+      export: Number(doc.operacionesExportacion ?? 0),
       igv: Number(doc.montoIgv),
       total: Number(doc.totalPagar),
       currency: doc.currency,
@@ -112,5 +114,12 @@ export function saleFromStoredCpe(
     igvAmount: doc.montoIgv,
     exoneratedAmount: doc.operacionesExoneradas,
     inaffectedAmount: doc.operacionesInafectas,
+    exportAmount: doc.operacionesExportacion ?? "0.00",
   };
+}
+
+/** País del adquirente guardado al emitir (exportaciones). */
+function clientCountryFromPayload(doc: CpeDocumentEntity): string | undefined {
+  const value = (doc.rawPayload as { clientCountryCode?: unknown } | undefined)?.clientCountryCode;
+  return typeof value === "string" && /^[A-Z]{2}$/.test(value) ? value : undefined;
 }

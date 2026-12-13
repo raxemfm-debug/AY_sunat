@@ -25,6 +25,8 @@ También puedes poner `SUNAT_BETA_RUC=10XXXXXXXXX` en `.env`.
 | `FACTURA_USD` | Factura en dólares con tipo de cambio |
 | `FACTURA_EXONERADA_INAFECTA` | Factura con un ítem gravado (10), uno exonerado (20) y uno inafecto (30) |
 | `FACTURA_GRATUITA` | Factura gravada con bonificaciones gratuitas: retiro gravado (15), exonerado (21) e inafecto (31) |
+| `FACTURA_EXPORTACION` | Factura de exportación de bienes (0200, afectación 40) en dólares a un no domiciliado (tipo 0) |
+| `FACTURA_EXPORTACION_SERVICIO` | Factura de exportación de servicios parcialmente en el extranjero (0208), con país de uso |
 | `BOLETA_DNI` | Boleta a cliente con DNI enviada con `sendBill` |
 | `BOLETA_CLIENTES_VARIOS` | Boleta a clientes varios (tipo de documento 0), de menos de S/ 700 |
 | `BOLETA_GRATUITA` | Boleta gravada con obsequios gratuitos: retiro gravado (13) e inafecto (33), enviada sola |
@@ -33,6 +35,7 @@ También puedes poner `SUNAT_BETA_RUC=10XXXXXXXXX` en `.env`.
 | `NC_FACTURA_GRATUITA` | Nota de crédito tipo 01 (anulación) de la factura con gratuitas, con todas sus líneas |
 | `NC_GRATUITA_PARCIAL` | Nota de crédito tipo 07 (devolución) solo de un obsequio de esa factura: total 0.00 |
 | `NC_BOLETA_GRATUITA` | Nota de crédito tipo 01 (anulación) de la boleta con gratuitas |
+| `NC_EXPORTACION` | Nota de crédito tipo 07 (devolución parcial) de la factura de exportación |
 | `RESUMEN_DIARIO` | Resumen diario (RC) con una boleta, `sendSummary` y consulta del ticket |
 | `RESUMEN_GRATUITA` | Resumen diario (RC) de una boleta con un retiro gratuito gravado (13). Corre por defecto desde el 01/01/2027 |
 | `RESUMEN_EXONERADA_VARIOS` | Resumen diario (RC) de una boleta exonerada e inafecta a clientes varios |
@@ -110,3 +113,15 @@ factura y la boleta; el beta la aceptó con y sin ella. El set completo (16 caso
 
 Una nota de crédito de boleta con gratuitas que se informe por resumen diario queda sujeta a lo mismo que la boleta:
 hasta el 01/01/2027 el resumen con gratuitas no pasa el beta.
+
+## Exportación (13 de diciembre de 2026)
+
+SUNAT beta aceptó con código 0, sin observaciones:
+
+- factura 0200 de bienes en USD y en PEN, a un no domiciliado (tipo 0) con y sin país/dirección, al contado y al crédito;
+- factura 0201 a un cliente con pasaporte (7) y 0208, ambas con el país de uso del servicio (`cac:Delivery`);
+- notas de crédito 07 (devolución parcial), 01 (anulación) y 11 (ajuste de exportación) de una factura 0200.
+
+Estructura: `ProfileID` y `listID` del tipo de comprobante con el tipo de operación, línea con afectación 40 y tributo
+9995 EXP FRE (IGV 0.00) y un subtotal de cabecera 9995. La factura 0202 (hospedaje) fue **rechazada** (3136: falta el
+documento del huésped), así que 0202-0207 quedan bloqueados hasta implementar sus datos adicionales.

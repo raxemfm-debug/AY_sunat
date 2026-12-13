@@ -75,6 +75,10 @@ export interface EmitCpeRequest {
   exchangeRate?: number | string;
   globalDiscountAmount?: number | string;
   creditNoteInfo?: CreditNoteSpecificData;
+  /** Factura de exportación: 0200 (bienes, por defecto si las líneas son 40) a 0208 (servicios). */
+  operationType?: CpeDocumentInput["operationType"];
+  /** País de uso del servicio exportado (0201 y 0208). */
+  serviceUseCountry?: string;
 }
 
 export interface EmitCpeOptions {

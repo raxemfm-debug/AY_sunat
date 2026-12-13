@@ -5,6 +5,7 @@ import type {
   CpeDocumentInput,
 } from '../../core/tax-engine/types.js';
 import { SUPPORTED_CPE_TYPES, UBL_NAMESPACES, type UblXmlOptions } from './types.js';
+import { resolveOperationType } from '../../core/tax-engine/validators.js';
 
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>';
 const CATALOG = {
@@ -49,18 +50,20 @@ function validateDocument(input: CpeDocumentInput, result: CpeDocumentCalculatio
   if (!result.items.length) throw new Error('El comprobante debe contener al menos un ítem.');
   const unsupported = result.items.find((item) => !(item.affectationType in TAX_SCHEMES));
   if (unsupported) {
-    throw new Error(`Afectación IGV ${unsupported.affectationType} aún no está implementada; no se generó XML. Se admiten 10, 20 y 30 (onerosas) y las gratuitas 11-16, 21 y 31-36.`);
+    throw new Error(`Afectación IGV ${unsupported.affectationType} aún no está implementada; no se generó XML. Se admiten 10, 20, 30 y 40 (onerosas) y las gratuitas 11-16, 21 y 31-36.`);
   }
 }
 
 /**
  * Tributo de cada afectación onerosa soportada (Catálogo 05 y 07):
- * 10 gravado → 1000 IGV, 20 exonerado → 9997 EXO, 30 inafecto → 9998 INA.
+ * 10 gravado → 1000 IGV, 20 exonerado → 9997 EXO, 30 inafecto → 9998 INA, 40 exportación → 9995 EXP.
  */
 const TAX_SCHEMES: Record<string, { id: string; name: string; typeCode: string }> = {
   '10': { id: '1000', name: 'IGV', typeCode: 'VAT' },
   '20': { id: '9997', name: 'EXO', typeCode: 'VAT' },
   '30': { id: '9998', name: 'INA', typeCode: 'FRE' },
+  // Exportación de bienes o servicios (Catálogo 05: 9995 EXP).
+  '40': { id: '9995', name: 'EXP', typeCode: 'FRE' },
   // Transferencias gratuitas (Catálogo 05: 9996 GRA).
   ...Object.fromEntries(
     ['11', '12', '13', '14', '15', '16', '21', '31', '32', '33', '34', '35', '36'].map((code) => [code, { id: '9996', name: 'GRA', typeCode: 'FRE' }]),
@@ -129,8 +132,23 @@ function customerParty(input: CpeDocumentInput): string {
   const c = input.client;
   return `  <cac:AccountingCustomerParty><cac:Party>
     <cac:PartyIdentification>${tag('cbc:ID', c.docNumber, ` schemeID="${escapeXml(c.docType)}" schemeName="Documento de Identidad" schemeAgencyName="PE:SUNAT" schemeURI="${CATALOG.identityType}"`)}</cac:PartyIdentification>
-    <cac:PartyLegalEntity>${tag('cbc:RegistrationName', c.name)}</cac:PartyLegalEntity>
+    <cac:PartyLegalEntity>${tag('cbc:RegistrationName', c.name)}${customerAddress(input)}</cac:PartyLegalEntity>
   </cac:Party></cac:AccountingCustomerParty>`;
+}
+
+/** Dirección y país del adquirente: solo se informan cuando el país viene indicado (exportación). */
+function customerAddress(input: CpeDocumentInput): string {
+  const country = input.client.countryCode;
+  if (!country) return '';
+  const line = input.client.address?.trim() ? `<cac:AddressLine>${tag('cbc:Line', input.client.address.trim())}</cac:AddressLine>` : '';
+  return `<cac:RegistrationAddress>${line}<cac:Country>${tag('cbc:IdentificationCode', country, ' listID="ISO 3166-1" listAgencyName="United Nations Economic Commission for Europe" listName="Country"')}</cac:Country></cac:RegistrationAddress>`;
+}
+
+/** País de uso, explotación o aprovechamiento del servicio exportado (0201 y 0208; SUNAT 3098/3099). */
+function serviceDelivery(input: CpeDocumentInput): string {
+  const country = input.serviceUseCountry?.trim().toUpperCase();
+  if (!country) return '';
+  return `\n  <cac:Delivery><cac:DeliveryLocation><cac:Address><cac:Country>${tag('cbc:IdentificationCode', country, ' listID="ISO 3166-1" listAgencyName="United Nations Economic Commission for Europe" listName="Country"')}</cac:Country></cac:Address></cac:DeliveryLocation></cac:Delivery>`;
 }
 
 /** Leyenda del Catálogo 52 para comprobantes con transferencias gratuitas. */
@@ -162,6 +180,9 @@ function taxTotal(result: CpeDocumentCalculationResult): string {
   const subtotals: Array<[string, string, string]> = [];
   if (operacionesExoneradas !== '0.00') subtotals.push(['20', amount(operacionesExoneradas), '0.00']);
   if (operacionesInafectas !== '0.00') subtotals.push(['30', amount(operacionesInafectas), '0.00']);
+  if (result.totals.operacionesExportacion && result.totals.operacionesExportacion !== '0.00') {
+    subtotals.push(['40', amount(result.totals.operacionesExportacion), '0.00']);
+  }
   if (result.totals.operacionesGratuitas !== '0.00') {
     subtotals.push(['11', amount(result.totals.operacionesGratuitas), amount(result.totals.igvGratuitas ?? '0.00')]);
   }
@@ -191,7 +212,7 @@ function legalMonetaryTotal(result: CpeDocumentCalculationResult): string {
 }
 
 /** Tasa informada en la línea según la afectación. */
-const LINE_PERCENT: Record<string, string> = { '10': '18.00', '20': '18.00', '30': '18.00' };
+const LINE_PERCENT: Record<string, string> = { '10': '18.00', '20': '18.00', '30': '18.00', '40': '18.00' };
 
 function lineTax(item: CalculatedItem, currency: string): string {
   // En una línea gratuita el tributo informado es el IGV referencial (no cobrado) del retiro.
@@ -249,10 +270,10 @@ export function generateUblXml(
     return generateCreditNote(result, input, signatureId, prefix, currency);
   }
 
-  const profileId = options.profileId ?? '0101';
+  const profileId = options.profileId ?? resolveOperationType(input);
   const lines = result.items.map((item, i) => invoiceLine(item, i + 1, currency)).join('\n');
   const payment = paymentTerms(input, result, currency);
-  return `${prefix}<Invoice ${UBL_NAMESPACES.invoice}>\n${placeholderSignature(signatureId)}\n${commonMetadata(input, result, profileId)}\n${signatureDeclaration(input.company.ruc, signatureId)}\n${supplierParty(input)}\n${customerParty(input)}\n${payment}\n${taxTotal(result)}\n${legalMonetaryTotal(result)}\n${lines}\n</Invoice>`;
+  return `${prefix}<Invoice ${UBL_NAMESPACES.invoice}>\n${placeholderSignature(signatureId)}\n${commonMetadata(input, result, profileId)}\n${signatureDeclaration(input.company.ruc, signatureId)}\n${supplierParty(input)}\n${customerParty(input)}${serviceDelivery(input)}\n${payment}\n${taxTotal(result)}\n${legalMonetaryTotal(result)}\n${lines}\n</Invoice>`;
 }
 
 /**

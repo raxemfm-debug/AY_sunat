@@ -42,9 +42,12 @@ function amountInWordsLine(words: string): string {
 
 const IDENTITY_LABELS: Record<string, string> = { '1': 'DNI', '4': 'C.E.', '6': 'RUC', '7': 'PASAPORTE' };
 
-/** "DNI 12345678", "RUC 20100070970"; clientes varios (tipo 0) se imprime "Sin documento". */
+/** "DNI 12345678", "RUC 20100070970"; clientes varios (tipo 0 sin número) se imprime "Sin documento". */
 export function customerDocument(customer: { documentType: string; documentNumber: string }): string {
-  if (customer.documentType === '0') return 'Sin documento';
+  if (customer.documentType === '0') {
+    // Clientes varios (00000000) o documento tributario de un no domiciliado (exportación).
+    return /^0+$/.test(customer.documentNumber) ? 'Sin documento' : `DOC. NO DOMICILIADO ${customer.documentNumber}`;
+  }
   const label = IDENTITY_LABELS[customer.documentType] ?? customer.documentType;
   return `${label} ${customer.documentNumber}`;
 }
@@ -291,6 +294,7 @@ export class CpePrintService {
       ['Operación gravada', cpe.totals.taxable],
       ['Operación exonerada', cpe.totals.exempt],
       ['Operación inafecta', cpe.totals.unaffected],
+      ...((cpe.totals.export ?? 0) > 0 ? [['Operación de exportación', cpe.totals.export ?? 0] as [string, number]] : []),
       ['Operación gratuita', cpe.totals.free],
       ['IGV', cpe.totals.igv],
     ];
@@ -486,6 +490,7 @@ export class CpePrintService {
         totalLine('Op. gravada', cpe.totals.taxable);
         totalLine('Op. exonerada', cpe.totals.exempt);
         totalLine('Op. inafecta', cpe.totals.unaffected);
+        if ((cpe.totals.export ?? 0) > 0) totalLine('Op. exportación', cpe.totals.export ?? 0);
         if (cpe.totals.free > 0) totalLine('Op. gratuita', cpe.totals.free);
         totalLine('IGV', cpe.totals.igv);
         totalLine('TOTAL A PAGAR', cpe.totals.total, true);
