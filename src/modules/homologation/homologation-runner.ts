@@ -29,8 +29,12 @@ export const HOMOLOGATION_CASES: ReadonlyArray<{ id: HomologationCaseId; title: 
   { id: 'FACTURA_GRATUITA', title: 'Factura con venta gravada y bonificaciones gratuitas (15, 21 y 31)' },
   { id: 'BOLETA_DNI', title: 'Boleta con cliente DNI (envío individual)' },
   { id: 'BOLETA_CLIENTES_VARIOS', title: 'Boleta a clientes varios, sin documento (hasta S/ 700)' },
+  { id: 'BOLETA_GRATUITA', title: 'Boleta con venta gravada y obsequios gratuitos (13 y 33), envío individual' },
   { id: 'NC_FACTURA', title: 'Nota de crédito de factura: anulación de la operación' },
   { id: 'NC_BOLETA', title: 'Nota de crédito de boleta: devolución' },
+  { id: 'NC_FACTURA_GRATUITA', title: 'Nota de crédito de la factura con gratuitas: anulación, incluidas las bonificaciones' },
+  { id: 'NC_GRATUITA_PARCIAL', title: 'Nota de crédito de la factura con gratuitas: devolución solo de un obsequio (total 0.00)' },
+  { id: 'NC_BOLETA_GRATUITA', title: 'Nota de crédito de la boleta con gratuitas: anulación' },
   { id: 'RESUMEN_DIARIO', title: 'Resumen diario (RC) de una boleta' },
   // El beta rechaza hoy el código 05 (2256) y aún no reconoce 06-08 en el Catálogo 11: rige desde el 01/01/2027.
   { id: 'RESUMEN_GRATUITA', title: 'Resumen diario (RC) de una boleta con un retiro gratuito gravado (13)', availableFrom: '2027-01-01' },
@@ -56,6 +60,8 @@ const ITEM: ItemCalculationInput = {
   priceIncludesIgv: true,
   affectationType: '10',
 };
+const FREE_INVOICE_ITEMS: ItemCalculationInput[] = [ITEM, gift('15', '20.00'), gift('21', '10.00'), gift('31', '5.00')];
+const FREE_RECEIPT_ITEMS: ItemCalculationInput[] = [ITEM, gift('13', '15.00'), gift('33', '8.00')];
 
 function addDays(date: string, days: number): string {
   const d = new Date(`${date}T12:00:00Z`);
@@ -193,6 +199,19 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
     return current;
   };
 
+  /** Comprobante base de una nota de crédito: debe haberse emitido y aceptado en este mismo set. */
+  const accepted = (id: HomologationCaseId): EmitCpeResult => {
+    const base = emitted.get(id);
+    if (!base) throw new Error(`Requiere el caso ${id}: la nota de crédito modifica ese comprobante.`);
+    if (base.status !== 'ACEPTADO' && base.status !== 'ACEPTADO_CON_OBSERVACIONES') {
+      throw new Error(`${base.fullNumber} no fue aceptado (${base.status}); la nota de crédito necesita un comprobante aceptado.`);
+    }
+    return base;
+  };
+  const modifies = (modifiedDocType: '01' | '03', base: EmitCpeResult, discrepancyCode: '01' | '07', discrepancyReason: string) => ({
+    modifiedDocType, modifiedDocSeries: base.fullNumber.split('-')[0], modifiedDocCorrelative: Number(base.fullNumber.split('-')[1]), discrepancyCode, discrepancyReason,
+  });
+
   const cases: Record<HomologationCaseId, () => Promise<HomologationCaseResult>> = {
     FACTURA_CONTADO: async () => {
       const t = Date.now();
@@ -220,13 +239,20 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
     },
     FACTURA_GRATUITA: async () => {
       const t = Date.now();
-      const r = await emit({ cpeType: '01', series: 'F001', client: RUC_CLIENT, items: [ITEM, gift('15', '20.00'), gift('21', '10.00'), gift('31', '5.00')], paymentMethod: 'CONTADO' });
+      const r = await emit({ cpeType: '01', series: 'F001', client: RUC_CLIENT, items: FREE_INVOICE_ITEMS, paymentMethod: 'CONTADO' });
+      emitted.set('FACTURA_GRATUITA', r);
       return emissionResult('FACTURA_GRATUITA', title('FACTURA_GRATUITA'), r, t);
     },
     BOLETA_CLIENTES_VARIOS: async () => {
       const t = Date.now();
       const r = await emit({ cpeType: '03', series: 'B001', client: VARIOS_CLIENT, items: [ITEM], paymentMethod: 'CONTADO' });
       return emissionResult('BOLETA_CLIENTES_VARIOS', title('BOLETA_CLIENTES_VARIOS'), r, t);
+    },
+    BOLETA_GRATUITA: async () => {
+      const t = Date.now();
+      const r = await emit({ cpeType: '03', series: 'B001', client: DNI_CLIENT, items: FREE_RECEIPT_ITEMS, paymentMethod: 'CONTADO' });
+      emitted.set('BOLETA_GRATUITA', r);
+      return emissionResult('BOLETA_GRATUITA', title('BOLETA_GRATUITA'), r, t);
     },
     BOLETA_DNI: async () => {
       const t = Date.now();
@@ -253,6 +279,24 @@ export async function runHomologation(options: HomologationOptions): Promise<Hom
         creditNoteInfo: { modifiedDocType: '03', modifiedDocSeries: 'B001', modifiedDocCorrelative: Number(base.fullNumber.split('-')[1]), discrepancyCode: '07', discrepancyReason: 'DEVOLUCION POR ITEM' },
       });
       return emissionResult('NC_BOLETA', title('NC_BOLETA'), r, t);
+    },
+    NC_FACTURA_GRATUITA: async () => {
+      const t = Date.now();
+      const base = accepted('FACTURA_GRATUITA');
+      const r = await emit({ cpeType: '07', series: 'FC01', client: RUC_CLIENT, items: FREE_INVOICE_ITEMS, paymentMethod: 'CONTADO', creditNoteInfo: modifies('01', base, '01', 'ANULACION DE LA OPERACION') });
+      return emissionResult('NC_FACTURA_GRATUITA', title('NC_FACTURA_GRATUITA'), r, t);
+    },
+    NC_GRATUITA_PARCIAL: async () => {
+      const t = Date.now();
+      const base = accepted('FACTURA_GRATUITA');
+      const r = await emit({ cpeType: '07', series: 'FC01', client: RUC_CLIENT, items: [FREE_INVOICE_ITEMS[1]], paymentMethod: 'CONTADO', creditNoteInfo: modifies('01', base, '07', 'DEVOLUCION DEL OBSEQUIO') });
+      return emissionResult('NC_GRATUITA_PARCIAL', title('NC_GRATUITA_PARCIAL'), r, t);
+    },
+    NC_BOLETA_GRATUITA: async () => {
+      const t = Date.now();
+      const base = accepted('BOLETA_GRATUITA');
+      const r = await emit({ cpeType: '07', series: 'BC01', client: DNI_CLIENT, items: FREE_RECEIPT_ITEMS, paymentMethod: 'CONTADO', creditNoteInfo: modifies('03', base, '01', 'ANULACION DE LA OPERACION') });
+      return emissionResult('NC_BOLETA_GRATUITA', title('NC_BOLETA_GRATUITA'), r, t);
     },
     RESUMEN_DIARIO: async () => {
       const t = Date.now();

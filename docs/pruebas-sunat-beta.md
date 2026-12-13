@@ -27,8 +27,12 @@ También puedes poner `SUNAT_BETA_RUC=10XXXXXXXXX` en `.env`.
 | `FACTURA_GRATUITA` | Factura gravada con bonificaciones gratuitas: retiro gravado (15), exonerado (21) e inafecto (31) |
 | `BOLETA_DNI` | Boleta a cliente con DNI enviada con `sendBill` |
 | `BOLETA_CLIENTES_VARIOS` | Boleta a clientes varios (tipo de documento 0), de menos de S/ 700 |
+| `BOLETA_GRATUITA` | Boleta gravada con obsequios gratuitos: retiro gravado (13) e inafecto (33), enviada sola |
 | `NC_FACTURA` | Nota de crédito tipo 01 (anulación) de la factura al contado |
 | `NC_BOLETA` | Nota de crédito tipo 07 (devolución) de la boleta |
+| `NC_FACTURA_GRATUITA` | Nota de crédito tipo 01 (anulación) de la factura con gratuitas, con todas sus líneas |
+| `NC_GRATUITA_PARCIAL` | Nota de crédito tipo 07 (devolución) solo de un obsequio de esa factura: total 0.00 |
+| `NC_BOLETA_GRATUITA` | Nota de crédito tipo 01 (anulación) de la boleta con gratuitas |
 | `RESUMEN_DIARIO` | Resumen diario (RC) con una boleta, `sendSummary` y consulta del ticket |
 | `RESUMEN_GRATUITA` | Resumen diario (RC) de una boleta con un retiro gratuito gravado (13). Corre por defecto desde el 01/01/2027 |
 | `RESUMEN_EXONERADA_VARIOS` | Resumen diario (RC) de una boleta exonerada e inafecta a clientes varios |
@@ -91,4 +95,18 @@ fecha. Por eso `RESUMEN_GRATUITA` se omite por defecto antes de esa fecha; en en
 (`npm run sunat:beta -- --ruc <RUC> --casos RESUMEN_GRATUITA`) para confirmarlo. Mientras tanto, conviene no emitir
 boletas con gratuitas en producción: su resumen podría ser rechazado.
 
-Tampoco se probó todavía una nota de crédito de un comprobante con gratuitas.
+## Notas de crédito de comprobantes con gratuitas (13 de diciembre de 2026)
+
+SUNAT beta aceptó con código 0, sin observaciones:
+
+- anulación (01) de una factura 10 + 15 + 21 + 31, con todas sus líneas;
+- devolución (07) solo de la línea cobrada de esa factura;
+- devolución (07) solo de un obsequio, con total 0.00;
+- anulación (01) de una factura solo gratuita (13);
+- anulación (01) de una boleta 10 + 13 + 33, enviada sola con `sendBill`.
+
+Desde este cambio la nota de crédito también lleva la leyenda 1002 cuando tiene líneas gratuitas, igual que la
+factura y la boleta; el beta la aceptó con y sin ella. El set completo (16 casos) pasó sin rechazos.
+
+Una nota de crédito de boleta con gratuitas que se informe por resumen diario queda sujeta a lo mismo que la boleta:
+hasta el 01/01/2027 el resumen con gratuitas no pasa el beta.
