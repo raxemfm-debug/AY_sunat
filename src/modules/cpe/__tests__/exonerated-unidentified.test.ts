@@ -80,8 +80,8 @@ describe('Exoneradas (20) e inafectas (30)', () => {
     expect(xml).toMatch(/>9997<\/cbc:ID><cbc:Name>EXO</);
   });
 
-  it('rechaza con un mensaje claro las afectaciones que aún no genera (gratuitas, exportación)', () => {
-    for (const code of ['11', '21', '31', '40'] as const) {
+  it('rechaza con un mensaje claro las afectaciones que aún no genera (IVAP, exportación)', () => {
+    for (const code of ['17', '40'] as const) {
       const input = doc({ items: [item(code, '100.00')] });
       expect(() => generateUblXml(calculateCpe(input), input)).toThrow(/aún no está implementada/);
     }

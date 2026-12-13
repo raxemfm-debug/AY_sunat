@@ -74,6 +74,16 @@ export function validateClientForDocument(input: CpeDocumentInput): string[] {
   return [];
 }
 
+/**
+ * Afectaciones no onerosas del Catálogo 07: retiros gravados 11-16, exonerado 21 e inafectos 31-36.
+ * (17 es IVAP y 10/20/30/40 son operaciones onerosas.)
+ */
+export const GRATUITOUS_AFFECTATIONS: ReadonlySet<string> = new Set(['11', '12', '13', '14', '15', '16', '21', '31', '32', '33', '34', '35', '36']);
+
+export function isGratuitousAffectation(code: string): boolean {
+  return GRATUITOUS_AFFECTATIONS.has(code);
+}
+
 export const MAX_INSTALLMENTS = 60;
 
 /** Reglas de forma de las cuotas; la suma contra el total se comprueba al calcular. */
@@ -142,6 +152,14 @@ export function validateCpeInput(input: CpeDocumentInput): string[] {
     if (Number(item.unitPrice) < 0) errors.push(`Ítem ${index + 1}: el precio unitario no puede ser negativo.`);
     if (item.discountPercentage && (Number(item.discountPercentage) < 0 || Number(item.discountPercentage) > 100)) {
       errors.push(`Ítem ${index + 1}: el descuento porcentual debe estar entre 0 y 100.`);
+    }
+    if (isGratuitousAffectation(item.affectationType)) {
+      if (!(Number(item.unitPrice) > 0)) {
+        errors.push(`Ítem ${index + 1}: una transferencia gratuita (${item.affectationType}) debe indicar su valor referencial en unitPrice (mayor a cero).`);
+      }
+      if (Number(item.discountPercentage ?? 0) !== 0 || Number(item.discountAmount ?? 0) !== 0) {
+        errors.push(`Ítem ${index + 1}: una transferencia gratuita no admite descuentos.`);
+      }
     }
   });
 

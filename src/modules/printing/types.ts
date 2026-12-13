@@ -27,6 +27,8 @@ export interface PrintableLine {
   lineExtensionAmount: number;
   igvAmount: number;
   totalAmount: number;
+  /** Transferencia gratuita: unitPrice/lineExtensionAmount son referenciales y totalAmount es 0. */
+  free?: boolean;
 }
 
 export interface PrintableTotals {

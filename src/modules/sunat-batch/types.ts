@@ -33,7 +33,19 @@ export interface SummaryLineInput {
   gravadas: string;
   exoneradas: string;
   inafectas: string;
+  /** Valor referencial total de las transferencias gratuitas (formato anterior, código 05). */
   gratuitas: string;
+  /**
+   * Desglose de las gratuitas que exige SUNAT desde el 01/01/2027 (Catálogo 11: 06 gravadas,
+   * 07 exoneradas, 08 inafectas). Si se omite, todo `gratuitas` se considera inafecto.
+   */
+  gratuitasGravadas?: string;
+  gratuitasExoneradas?: string;
+  gratuitasInafectas?: string;
+  /** IGV referencial de las gratuitas gravadas (tributo 9996, desde 2027). Por defecto 0.00. */
+  igvGratuitas?: string;
+  /** Nombre del adquiriente (campo 10.3, desde 2027). Se omite si tiene menos de 3 caracteres. */
+  customerName?: string;
   igv: string;
   /** Tasa del IGV en porcentaje (SUNAT la exige: error 2992 si falta). Por defecto "18.00". */
   igvPercent?: string;
@@ -41,7 +53,18 @@ export interface SummaryLineInput {
   reference?: { documentType: '03'; fullNumber: string };
 }
 
+/**
+ * Formato de las gratuitas en el resumen diario:
+ * - LEGACY_05: un solo importe con el código 05 (vigente hasta el 31/12/2026).
+ * - SPLIT_2027: códigos 06/07/08 + total de IGV gratuitas 9996 + nombre del adquiriente.
+ */
+export type SummaryFreeFormat = 'LEGACY_05' | 'SPLIT_2027';
+/** Fecha desde la que SUNAT desactiva el código 05 (Control de Cambios del 24/04/2026, aplazado al 01/01/2027). */
+export const SUMMARY_SPLIT_FREE_FROM = '2027-01-01';
+
 export interface SummaryDocumentInput {
+  /** Por defecto se elige según la fecha de generación del resumen (issueDate). */
+  freeFormat?: SummaryFreeFormat;
   issuer: BatchIssuer;
   /** RC-YYYYMMDD-N */
   id: string;

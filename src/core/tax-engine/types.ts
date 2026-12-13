@@ -111,14 +111,20 @@ export interface CalculatedItem {
   totalAmount: string;
   affectationType: IgvAffectationCode;
   isGratuitous: boolean;
+  /** Solo en operaciones gratuitas: valor referencial de la línea, sin IGV. */
   valueReferenceGratuitous?: string;
+  /** Solo en operaciones gratuitas: IGV del valor referencial (retiros gravados 11-16; 0.00 en 21 y 31-36). No se cobra. */
+  referentialIgvAmount?: string;
 }
 
 export interface CpeTotals {
   operacionesGravadas: string;
   operacionesExoneradas: string;
   operacionesInafectas: string;
+  /** Valor referencial (sin IGV) de las transferencias gratuitas. No suma al total. */
   operacionesGratuitas: string;
+  /** IGV de los retiros gravados gratuitos (11-16); no se cobra al cliente. */
+  igvGratuitas?: string;
   totalDescuentos: string;
   descuentoGlobal: string;
   montoIgv: string;

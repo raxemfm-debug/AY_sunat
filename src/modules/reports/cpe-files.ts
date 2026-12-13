@@ -3,6 +3,13 @@ import type { PrintableCpe } from "../printing/types.js";
 import type { Pdt621SaleDocument } from "../pdt621/types.js";
 import { modifiedRefFromPayload } from "./sales-register.js";
 import { printableCredit } from "../printing/credit-terms.js";
+import { isGratuitousAffectation } from "../../core/tax-engine/validators.js";
+
+/** Base de cada línea tal como se calculó al emitir (el XML guarda la base referencial de las gratuitas). */
+function storedBases(doc: CpeDocumentEntity): Array<string | undefined> {
+  const items = (doc.rawPayload as { items?: Array<{ baseAmount?: string }> } | null)?.items;
+  return Array.isArray(items) ? items.map((i) => i?.baseAmount) : [];
+}
 
 /** Nombre base oficial: {RUC}-{TIPO}-{SERIE}-{CORRELATIVO}, igual que el ZIP enviado a SUNAT. */
 export function cpeBaseName(ruc: string, doc: Pick<CpeDocumentEntity, "cpeType" | "series" | "correlative">): string {
@@ -16,6 +23,7 @@ export function cpeBaseName(ruc: string, doc: Pick<CpeDocumentEntity, "cpeType" 
 export function printableFromStored(company: CompanyEntity, doc: CpeDocumentEntity, items: readonly CpeItemEntity[]): PrintableCpe {
   if (!doc.xmlHash) throw new Error("El comprobante no tiene hash: no llegó a firmarse.");
   const modified = doc.cpeType === "07" ? modifiedRefFromPayload(doc) : undefined;
+  const bases = storedBases(doc);
   const reason = (doc.rawPayload as { creditNoteInfo?: { discrepancyCode?: string; discrepancyReason?: string } }).creditNoteInfo;
   return {
     type: doc.cpeType as PrintableCpe["type"],
@@ -36,16 +44,24 @@ export function printableFromStored(company: CompanyEntity, doc: CpeDocumentEnti
     },
     lines: [...items]
       .sort((a, b) => a.lineNumber - b.lineNumber)
-      .map((item) => ({
-        quantity: Number(item.quantity),
-        unitCode: item.unitCode,
-        description: item.description,
-        unitValue: Number(item.unitValue),
-        unitPrice: Number(item.unitPrice),
-        lineExtensionAmount: Number((Number(item.totalAmount) - Number(item.igvAmount)).toFixed(2)),
-        igvAmount: Number(item.igvAmount),
-        totalAmount: Number(item.totalAmount),
-      })),
+      .map((item) => {
+        const free = isGratuitousAffectation(item.affectationType);
+        // Gratuitas: no se cobra nada, así que la base es la referencial guardada (o cantidad × valor unitario).
+        const freeBase = bases[item.lineNumber - 1] ?? (Number(item.quantity) * Number(item.unitValue)).toFixed(2);
+        return {
+          quantity: Number(item.quantity),
+          unitCode: item.unitCode,
+          description: item.description,
+          unitValue: Number(item.unitValue),
+          unitPrice: Number(item.unitPrice),
+          lineExtensionAmount: free
+            ? Number(Number(freeBase).toFixed(2))
+            : Number((Number(item.totalAmount) - Number(item.igvAmount)).toFixed(2)),
+          igvAmount: Number(item.igvAmount),
+          totalAmount: Number(item.totalAmount),
+          free: free || undefined,
+        };
+      }),
     totals: {
       taxable: Number(doc.operacionesGravadas),
       exempt: Number(doc.operacionesExoneradas),
