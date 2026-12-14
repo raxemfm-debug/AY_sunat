@@ -4,6 +4,8 @@ import { PostgresAnnualCloseRepository } from "./accounting/postgres-annual-clos
 import { consoleQueueLogger, createRuntimeFromEnv, required } from "./bootstrap.js";
 import { createApiServer } from "./http-server.js";
 import { parsePort } from "./config.js";
+import { createStaticUi } from "./http/static-ui.js";
+import { resolve } from "node:path";
 
 const host = process.env.API_HOST ?? "127.0.0.1";
 const port = required(parsePort(process.env.API_PORT));
@@ -20,6 +22,8 @@ const server = createApiServer({
   application: new AnnualCloseApplication(annualCloseRepository),
   services,
   host,
+  // Interfaz web en http://host:puerto/. UI_ENABLED=false la apaga; UI_DIR cambia la carpeta.
+  ui: process.env.UI_ENABLED === "false" ? undefined : createStaticUi({ rootDir: resolve(process.env.UI_DIR ?? "src/ui") }),
 });
 
 // Limpieza periódica de sesiones vencidas o revocadas.
@@ -39,7 +43,8 @@ server.listen(port, host, () => {
   const sunat = services.emissionSettings.sunatSendEnabled ? `envío SUNAT ${sunatEnvironment}` : "envío SUNAT desactivado";
   const signup = services.authSettings.allowSignup ? "registro libre activado" : "registro libre desactivado";
   const cola = worker ? "cola SUNAT en este proceso" : "cola SUNAT con `npm run worker`";
-  process.stdout.write(`API local disponible en http://${host}:${port} · ${storage} · ${sunat} · ${signup} · ${cola}\n`);
+  const ui = process.env.UI_ENABLED === "false" ? "interfaz web desactivada" : `interfaz web en http://${host}:${port}/`;
+  process.stdout.write(`API local disponible en http://${host}:${port} · ${ui} · ${storage} · ${sunat} · ${signup} · ${cola}\n`);
   worker?.start();
 });
 

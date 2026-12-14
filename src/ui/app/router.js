@@ -1,0 +1,42 @@
+/**
+ * Rutas con hash, para que el servidor solo tenga que entregar index.html:
+ *   #/login
+ *   #/empresas                       (selección o empresa nueva)
+ *   #/e/<companyId>/<pantalla>       (p. ej. #/e/7f3c.../ventas/comprobantes)
+ * La empresa activa va en la dirección: un enlace copiado abre la misma empresa y pantalla.
+ */
+
+const COMPANY_ID = /^[A-Za-z0-9._-]{1,128}$/;
+const PATH_SEGMENT = /^[a-z0-9-]{1,40}$/;
+
+/** @typedef {{ name: "login" } | { name: "companies" } | { name: "company", companyId: string, path: string } | { name: "unknown" }} Route */
+
+/** @returns {Route} */
+export function parseHash(hash) {
+  const raw = String(hash ?? "").replace(/^#/, "");
+  const parts = raw.split("/").filter(Boolean);
+  if (parts.length === 0) return { name: "unknown" };
+  if (parts.length === 1 && parts[0] === "login") return { name: "login" };
+  if (parts.length === 1 && parts[0] === "empresas") return { name: "companies" };
+  if (parts[0] === "e" && parts.length >= 2) {
+    let companyId;
+    try {
+      companyId = decodeURIComponent(parts[1]);
+    } catch {
+      return { name: "unknown" };
+    }
+    if (!COMPANY_ID.test(companyId)) return { name: "unknown" };
+    const rest = parts.slice(2);
+    if (rest.length > 4 || !rest.every((segment) => PATH_SEGMENT.test(segment))) return { name: "unknown" };
+    return { name: "company", companyId, path: rest.join("/") };
+  }
+  return { name: "unknown" };
+}
+
+export function companyHref(companyId, path) {
+  const suffix = path ? `/${path}` : "";
+  return `#/e/${encodeURIComponent(companyId)}${suffix}`;
+}
+
+export const LOGIN_HREF = "#/login";
+export const COMPANIES_HREF = "#/empresas";
