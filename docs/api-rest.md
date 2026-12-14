@@ -10,6 +10,9 @@ npm run doctor           # revisa .env, base de datos, migraciones y sesiones
 
 Si la API no arranca o no se conecta, ejecuta primero `npm run doctor` ([diagnostico.md](diagnostico.md)).
 
+El mismo servidor entrega la interfaz web en `/` y sus archivos en `/ui/...`, sin sesión porque no contienen datos;
+los datos siempre pasan por `/api` con sesión. Detalle en [src/ui/README.md](../src/ui/README.md).
+
 ## Seguridad
 
 - Todas las rutas, salvo `GET /health`, `POST /api/auth/login` y `POST /api/auth/register`, exigen una sesión de usuario:

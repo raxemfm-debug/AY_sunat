@@ -3,6 +3,7 @@ import type { AnnualCloseApplication } from "./accounting/annual-close.applicati
 import type { ApiServices } from "./app-services.js";
 import { sendJson, toApiError } from "./http/http-utils.js";
 import { Router } from "./http/router.js";
+import type { StaticUiHandler } from "./http/static-ui.js";
 import { registerAccountingRoutes } from "./routes/accounting.routes.js";
 import { registerAnnualCloseRoutes } from "./routes/annual-close.routes.js";
 import { registerAuthRoutes } from "./routes/auth.routes.js";
@@ -28,6 +29,8 @@ export interface ApiServerOptions {
   host: string;
   /** Registro de errores internos; por defecto stderr. Nunca recibe cuerpos de solicitud. */
   logError?: (error: unknown, context: { method?: string; path: string }) => void;
+  /** Interfaz web estática (`/` y `/ui/...`). Sin ella, el servidor solo expone la API. */
+  ui?: StaticUiHandler;
 }
 
 const UNAUTHORIZED = { error: { code: "UNAUTHORIZED", message: "Autenticación requerida." } };
@@ -62,6 +65,13 @@ export function createApiServer(input: ApiServerOptions): Server {
     if (request.method === "GET" && path === "/health") {
       sendJson(response, 200, { status: "ok" });
       return;
+    }
+    if (input.ui && !path.startsWith("/api/")) {
+      try {
+        if (await input.ui(request.method ?? "GET", path, response)) return;
+      } catch (error) {
+        logError(error, { method: request.method, path });
+      }
     }
 
     try {
