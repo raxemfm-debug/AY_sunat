@@ -68,6 +68,7 @@ export class CpeRepository implements ICpeRepository {
       operacionesExoneradas: documentDto.operacionesExoneradas || '0.00',
       operacionesInafectas: documentDto.operacionesInafectas || '0.00',
       operacionesGratuitas: documentDto.operacionesGratuitas || '0.00',
+      operacionesExportacion: documentDto.operacionesExportacion || '0.00',
       totalDescuentos: documentDto.totalDescuentos || '0.00',
       montoIgv: documentDto.montoIgv,
       subtotal: documentDto.subtotal,

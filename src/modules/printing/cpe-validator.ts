@@ -120,7 +120,11 @@ export function validateAndSanitizeCpe(cpe: PrintableCpe): CpeFieldValidationRes
     const docNum = sanitized.customer.documentNumber;
 
     // Regla tributaria estricta: Factura exige obligatoriamente RUC de 11 dígitos
-    if (sanitized.type === '01') {
+    const isExport = (sanitized.totals?.export ?? 0) > 0;
+    if (sanitized.type === '01' && isExport) {
+      // Factura de exportación: el adquirente es un no domiciliado (no lleva RUC).
+      if (docType === '6') errors.push('La factura de exportación se emite al no domiciliado: no admite cliente con RUC.');
+    } else if (sanitized.type === '01') {
       if (docType !== '6') {
         errors.push(`Para Factura Electrónica (01), el cliente debe registrar tipo de documento RUC ('6'). Se recibió tipo '${docType}'.`);
       }
@@ -195,14 +199,15 @@ export function validateAndSanitizeCpe(cpe: PrintableCpe): CpeFieldValidationRes
     }
 
     const { taxable = 0, exempt = 0, unaffected = 0, free = 0, igv = 0, total = 0 } = sanitized.totals;
-    for (const [key, val] of Object.entries({ taxable, exempt, unaffected, free, igv, total })) {
+    const exportValue = sanitized.totals.export ?? 0;
+    for (const [key, val] of Object.entries({ taxable, exempt, unaffected, free, export: exportValue, igv, total })) {
       if (!Number.isFinite(val) || val < 0) {
         errors.push(`Total '${key}' inválido (${val}). Debe ser un número no negativo.`);
       }
     }
 
     // Verificar coherencia matemática: Gravada + Exonerada + Inafecta + IGV == Total (tolerancia de 5 céntimos por redondeos)
-    const calculatedSum = taxable + exempt + unaffected + igv;
+    const calculatedSum = taxable + exempt + unaffected + exportValue + igv;
     const diff = Math.abs(calculatedSum - total);
     if (diff > 0.05) {
       warnings.push(`Discrepancia en totales: Gravada (${taxable.toFixed(2)}) + Exonerada (${exempt.toFixed(2)}) + Inafecta (${unaffected.toFixed(2)}) + IGV (${igv.toFixed(2)}) = ${calculatedSum.toFixed(2)}, pero el total declarado es ${total.toFixed(2)} (diferencia de S/ ${diff.toFixed(2)}).`);

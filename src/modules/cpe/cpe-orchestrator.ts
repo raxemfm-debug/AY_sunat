@@ -59,6 +59,7 @@ export function mapCalculationToPrintableCpe(params: {
       documentNumber: input.client.docNumber,
       name: input.client.name,
       address: input.client.address,
+      countryCode: input.client.countryCode,
     },
     lines: calculation.items.map((item) => ({
       quantity: Number(item.quantity),
@@ -76,6 +77,7 @@ export function mapCalculationToPrintableCpe(params: {
       exempt: Number(calculation.totals.operacionesExoneradas),
       unaffected: Number(calculation.totals.operacionesInafectas),
       free: Number(calculation.totals.operacionesGratuitas),
+      export: Number(calculation.totals.operacionesExportacion ?? 0),
       igv: Number(calculation.totals.montoIgv),
       total: Number(calculation.totals.totalPagar),
       currency: input.currency,
@@ -208,6 +210,8 @@ export class CpeEmissionOrchestrator {
       globalDiscountAmount: request.globalDiscountAmount,
       items: request.items,
       creditNoteInfo: request.creditNoteInfo,
+      operationType: request.operationType,
+      serviceUseCountry: request.serviceUseCountry,
     };
 
     // 4. Ejecución del cálculo tributario determinista con validaciones
@@ -236,6 +240,7 @@ export class CpeEmissionOrchestrator {
         operacionesExoneradas: calculation.totals.operacionesExoneradas,
         operacionesInafectas: calculation.totals.operacionesInafectas,
         operacionesGratuitas: calculation.totals.operacionesGratuitas,
+        operacionesExportacion: calculation.totals.operacionesExportacion,
         totalDescuentos: calculation.totals.totalDescuentos,
         montoIgv: calculation.totals.montoIgv,
         subtotal: calculation.totals.subTotal,

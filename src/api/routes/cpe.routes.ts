@@ -1,4 +1,5 @@
 import type { CreditNoteSpecificData, IgvAffectationCode, IdentityDocTypeCode, ItemCalculationInput } from "../../core/tax-engine/types.js";
+import { EXPORT_OPERATION_TYPES } from "../../core/tax-engine/types.js";
 import type { CpeDatabaseStatus } from "../../database/repositories/types.js";
 import type { EmitCpeRequest, EmitCpeResult } from "../../modules/cpe/types.js";
 import type { ApiServices } from "../app-services.js";
@@ -85,6 +86,15 @@ function parseCreditNote(body: JsonObject): CreditNoteSpecificData {
   };
 }
 
+/** Código de país ISO 3166-1 alfa-2 (se normaliza a mayúsculas). */
+function optionalCountry(body: JsonObject, key: string): string | undefined {
+  const value = optionalString(body, key, 2);
+  if (value === undefined) return undefined;
+  const code = value.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) throw new ApiError(400, "INVALID_INPUT", `${key} debe ser un código de país ISO 3166-1 de 2 letras.`);
+  return code;
+}
+
 /** Con tipo de documento 0 (clientes varios) el número y el nombre son opcionales. */
 function parseClient(client: JsonObject): EmitCpeRequest["client"] {
   const docType = requiredEnum(client, "docType", IDENTITY_DOC_TYPES);
@@ -97,6 +107,7 @@ function parseClient(client: JsonObject): EmitCpeRequest["client"] {
     name: unidentified ? optionalString(client, "name", 300) ?? UNIDENTIFIED_CLIENT.name : requiredString(client, "name", 300),
     address: optionalString(client, "address", 300),
     email: optionalString(client, "email", 200),
+    countryCode: optionalCountry(client, "countryCode"),
   };
 }
 
@@ -125,6 +136,8 @@ export function parseEmitRequest(companyId: string, body: JsonObject): EmitCpeRe
     exchangeRate: optionalAmount(body, "exchangeRate"),
     globalDiscountAmount: optionalAmount(body, "globalDiscountAmount"),
     creditNoteInfo: creditNote && cpeType === "07" ? parseCreditNote(creditNote) : undefined,
+    operationType: optionalEnum(body, "operationType", EXPORT_OPERATION_TYPES),
+    serviceUseCountry: optionalCountry(body, "serviceUseCountry"),
   };
 }
 

@@ -28,16 +28,16 @@ function invoice(overrides: Partial<CpeDocumentInput> = {}): CpeDocumentInput {
 }
 
 describe('Set de pruebas SUNAT beta', () => {
-  it('ejecuta los diecisiete casos con MODDATOS y nunca usa producción', async () => {
+  it('ejecuta los veinte casos con MODDATOS y nunca usa producción', async () => {
     const sunat = new FakeSunat();
     const seen: string[] = [];
     // Se piden todos, incluido el resumen con gratuitas que por defecto corre solo desde 2027.
     const cases = HOMOLOGATION_CASES.map((c) => c.id);
     const report = await runHomologation({ ruc: RUC, fetchFn: sunat.fetch, ...fast, cases, onProgress: (r) => seen.push(r.caseId) });
     expect(report.results.map((r) => r.caseId)).toEqual(HOMOLOGATION_CASES.map((c) => c.id));
-    expect(seen).toHaveLength(17);
+    expect(seen).toHaveLength(20);
     expect(report.passed).toBe(true);
-    expect(report.summary).toMatchObject({ ACEPTADO: 17, total: 17 });
+    expect(report.summary).toMatchObject({ ACEPTADO: 20, total: 20 });
     expect(report.endpoint).toBe(SUNAT_ENDPOINTS.beta);
     expect(sunat.calls.length).toBeGreaterThan(0);
     expect(sunat.calls.every((c) => c.username === undefined || c.username === `${RUC}MODDATOS`)).toBe(true);
@@ -52,7 +52,7 @@ describe('Set de pruebas SUNAT beta', () => {
     const now = () => new Date('2026-12-11T15:00:00Z');
     const defaults = await runHomologation({ ruc: RUC, fetchFn: new FakeSunat().fetch, ...fast, now });
     expect(defaults.results.map((r) => r.caseId)).not.toContain('RESUMEN_GRATUITA');
-    expect(defaults.summary.total).toBe(16);
+    expect(defaults.summary.total).toBe(19);
     const forced = await runHomologation({ ruc: RUC, fetchFn: new FakeSunat().fetch, ...fast, now, cases: ['RESUMEN_GRATUITA'] });
     expect(forced.results.map((r) => r.caseId)).toEqual(['RESUMEN_GRATUITA']);
   }, 30_000);

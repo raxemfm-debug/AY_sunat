@@ -227,7 +227,7 @@ export class ReportsService {
     return { ...result, accumulatedSource };
   }
 
-  /** Ingresos netos (gravados + exonerados + inafectos, menos notas) de enero al mes anterior. */
+  /** Ingresos netos (gravados + exonerados + inafectos + exportación, menos notas) de enero al mes anterior. */
   private async accumulatedRevenueBefore(company: CompanyEntity, period: string): Promise<string> {
     const [year, month] = period.split("-").map(Number);
     if (month === 1) return "0.00";
@@ -237,7 +237,7 @@ export class ReportsService {
     for (let m = 1; m < month; m++) {
       const p = `${year}-${String(m).padStart(2, "0")}`;
       const t = buildSalesRegister(p, docs).totals;
-      total = total.plus(t.taxableBase).plus(t.exonerated).plus(t.unaffected);
+      total = total.plus(t.taxableBase).plus(t.exonerated).plus(t.unaffected).plus(t.exported);
     }
     return total.toFixed(2);
   }

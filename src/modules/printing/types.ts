@@ -15,6 +15,8 @@ export interface PrintableCustomer {
   documentNumber: string;
   name: string;
   address?: string;
+  /** País del adquirente (ISO 3166-1 alfa-2), en exportaciones. */
+  countryCode?: string;
 }
 
 /** Amounts come from the tax/CPE engine. This module never recalculates tax. */
@@ -36,6 +38,8 @@ export interface PrintableTotals {
   exempt: number;
   unaffected: number;
   free: number;
+  /** Valor de venta de la exportación (afectación 40). */
+  export?: number;
   igv: number;
   total: number;
   currency: CurrencyCode;

@@ -1,4 +1,5 @@
 import {
+  EXPORT_OPERATION_TYPES,
   CpeDocumentInput,
   IdentityDocTypeCode,
   IgvAffectationCode,
@@ -40,6 +41,20 @@ export function validateIdentityDocument(docType: IdentityDocTypeCode, docNumber
     errors.push(`Tipo de documento de identidad no soportado: ${docType}`);
     return errors;
   }
+  if (docType === '0' || docType === '7') {
+    // Documento tributario de no domiciliado (0) y pasaporte (7): alfanuméricos.
+    const max = docType === '0' ? 15 : 12;
+    if (!new RegExp(`^[A-Za-z0-9-]{1,${max}}$`).test(docNumber)) {
+      errors.push(
+        docType === '0'
+          ? 'El documento del no domiciliado (tipo 0) admite hasta 15 letras, dígitos o guiones.'
+          : 'El pasaporte admite entre 6 y 12 letras o dígitos.',
+      );
+    } else if (docType === '7' && (docNumber.length < 6 || !/^[A-Za-z0-9]+$/.test(docNumber))) {
+      errors.push('El pasaporte admite entre 6 y 12 letras o dígitos.');
+    }
+    return errors;
+  }
   if (!/^\d+$/.test(docNumber)) {
     errors.push('El número de documento debe contener solo dígitos.');
     return errors;
@@ -47,7 +62,6 @@ export function validateIdentityDocument(docType: IdentityDocTypeCode, docNumber
   if (docType === '1' && docNumber.length !== 8) errors.push('El DNI debe contener exactamente 8 dígitos.');
   if (docType === '6' && docNumber.length !== 11) errors.push('El RUC del cliente debe contener exactamente 11 dígitos.');
   if (docType === '4' && (docNumber.length < 8 || docNumber.length > 12)) errors.push('El Carnet de Extranjería debe contener entre 8 y 12 dígitos.');
-  if (docType === '7' && (docNumber.length < 6 || docNumber.length > 12)) errors.push('El pasaporte debe contener entre 6 y 12 dígitos.');
   return errors;
 }
 
@@ -67,6 +81,11 @@ export const UNIDENTIFIED_CLIENT_MAX_PEN = '700.00';
 export function validateClientForDocument(input: CpeDocumentInput): string[] {
   const docType = input.client.docType;
   const modifies = input.cpeType === '07' ? input.creditNoteInfo?.modifiedDocType : undefined;
+  if (isExportDocument(input)) {
+    // La factura de exportación (y su nota) se emite al no domiciliado: SUNAT 2800 rechaza el RUC.
+    if (docType === '6') return ['Una exportación se factura al adquirente no domiciliado: no admite cliente con RUC (SUNAT 2800).'];
+    return [];
+  }
   if ((input.cpeType === '01' || modifies === '01') && docType !== '6') {
     return ['La factura y su nota de crédito exigen un cliente con RUC (tipo de documento 6).'];
   }
@@ -82,6 +101,80 @@ export const GRATUITOUS_AFFECTATIONS: ReadonlySet<string> = new Set(['11', '12',
 
 export function isGratuitousAffectation(code: string): boolean {
   return GRATUITOUS_AFFECTATIONS.has(code);
+}
+
+/** Afectación 40: exportación de bienes o servicios (tributo 9995 EXP). */
+export const EXPORT_AFFECTATION = '40';
+
+/** Comprobante con líneas de exportación (afectación 40) o con tipo de operación de exportación. */
+export function isExportDocument(input: Pick<CpeDocumentInput, 'items' | 'operationType'>): boolean {
+  return input.operationType !== undefined || input.items.some((item) => item.affectationType === EXPORT_AFFECTATION);
+}
+
+/** Catálogo 51 del comprobante: 0101 venta interna o el tipo de exportación (0200 por defecto). */
+export function resolveOperationType(input: Pick<CpeDocumentInput, 'items' | 'operationType'>): string {
+  if (input.operationType) return input.operationType;
+  return isExportDocument(input) ? '0200' : '0101';
+}
+
+/** Exportaciones que ya generan un XML aceptado por SUNAT beta: bienes (0200) y servicios 0201 y 0208. */
+export const SUPPORTED_EXPORT_OPERATIONS: ReadonlySet<string> = new Set(['0200', '0201', '0208']);
+
+/** Tipos de operación de exportación de servicios que exigen el país de uso del servicio (SUNAT 3098). */
+export const OPERATIONS_REQUIRING_SERVICE_COUNTRY: ReadonlySet<string> = new Set(['0201', '0208']);
+
+/** Exportación: factura (o su nota de crédito) con todas las líneas 40, sin gravadas ni otras afectaciones. */
+export function validateExport(input: CpeDocumentInput): string[] {
+  const errors: string[] = [];
+  const export40 = input.items.filter((item) => item.affectationType === EXPORT_AFFECTATION).length;
+  const exportDoc = isExportDocument(input);
+  if (input.cpeType === '07' && input.creditNoteInfo?.discrepancyCode === '11' && export40 !== input.items.length) {
+    errors.push('La nota de crédito tipo 11 (ajuste de exportación) solo admite líneas con afectación 40.');
+  }
+  if (!exportDoc) {
+    if (input.serviceUseCountry !== undefined) errors.push('serviceUseCountry solo se indica en una exportación de servicios.');
+    return errors;
+  }
+  if (input.cpeType === '03') {
+    errors.push('La exportación se emite con factura (01): la boleta de exportación es solo para el Nuevo RUS y la zona internacional de aeropuertos.');
+  }
+  if (input.cpeType === '07') {
+    if (input.creditNoteInfo && input.creditNoteInfo.modifiedDocType !== '01') {
+      errors.push('Una nota de crédito con líneas de exportación (40) debe modificar una factura (01).');
+    }
+    if (input.operationType !== undefined || input.serviceUseCountry !== undefined) {
+      errors.push('La nota de crédito no lleva tipo de operación ni país del servicio: los toma de la factura que modifica.');
+    }
+  }
+  if (input.operationType !== undefined && !EXPORT_OPERATION_TYPES.includes(input.operationType)) {
+    errors.push(`Tipo de operación de exportación inválido: ${input.operationType} (se admiten 0200 a 0208).`);
+  } else if (input.operationType !== undefined && !SUPPORTED_EXPORT_OPERATIONS.has(input.operationType)) {
+    errors.push(
+      `La exportación ${input.operationType} todavía no está implementada: exige datos adicionales (p. ej. del huésped o del paquete turístico, SUNAT 3136). Por ahora se emiten 0200, 0201 y 0208.`,
+    );
+  }
+  if (export40 !== input.items.length) {
+    errors.push('En una exportación todas las líneas deben tener afectación 40 (SUNAT 2642): no se mezclan con ventas internas ni gratuitas.');
+  }
+  if (input.globalDiscountAmount !== undefined && Number(input.globalDiscountAmount) !== 0) {
+    errors.push('La exportación todavía no admite descuento global; aplica el descuento en cada línea.');
+  }
+  if (input.cpeType === '01') {
+    if (input.client.name.trim().toUpperCase() === UNIDENTIFIED_CLIENT.name) {
+      errors.push('La factura de exportación debe identificar al adquirente con su nombre o razón social.');
+    }
+    const operation = resolveOperationType(input);
+    const country = input.serviceUseCountry?.trim().toUpperCase();
+    if (OPERATIONS_REQUIRING_SERVICE_COUNTRY.has(operation)) {
+      if (!country) errors.push(`La exportación de servicios ${operation} exige el país de uso del servicio (serviceUseCountry, SUNAT 3098).`);
+      else if (!/^[A-Z]{2}$/.test(country) || country === 'PE') {
+        errors.push('serviceUseCountry debe ser un código de país ISO 3166-1 de 2 letras distinto de PE (SUNAT 3099).');
+      }
+    } else if (country !== undefined) {
+      errors.push(`serviceUseCountry solo se indica en las exportaciones de servicios 0201 y 0208, no en ${operation}.`);
+    }
+  }
+  return errors;
 }
 
 export const MAX_INSTALLMENTS = 60;
@@ -179,6 +272,10 @@ export function validateCpeInput(input: CpeDocumentInput): string[] {
   }
 
   errors.push(...validateInstallments(input));
+  errors.push(...validateExport(input));
+  if (input.client.countryCode !== undefined && !/^[A-Z]{2}$/.test(input.client.countryCode)) {
+    errors.push('client.countryCode debe ser un código de país ISO 3166-1 de 2 letras en mayúsculas.');
+  }
 
   if (input.cpeType !== '07' && input.creditNoteInfo) {
     errors.push('La información de nota de crédito solo puede enviarse para comprobantes tipo 07.');
