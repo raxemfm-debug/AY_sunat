@@ -63,6 +63,25 @@ function addressFields(body: JsonObject, required: boolean) {
   };
 }
 
+/** Campos obligatorios de la empresa: en un PATCH pueden omitirse, pero no enviarse vacíos. */
+const REQUIRED_ON_UPDATE = ["legalName", "ubigeo", "department", "province", "district", "addressLine", "establishmentCode"] as const;
+
+function rejectBlankRequired(body: JsonObject): void {
+  for (const field of REQUIRED_ON_UPDATE) {
+    const value = body[field];
+    if (value === null || (typeof value === "string" && value.trim() === "")) {
+      throw new ApiError(400, "INVALID_INPUT", `El campo ${field} es obligatorio y no puede quedar vacío.`);
+    }
+  }
+}
+
+/** El nombre comercial es opcional: null o "" lo borran; ausente lo deja igual. */
+function tradeNameUpdate(body: JsonObject): string | null | undefined {
+  const value = body.tradeName;
+  if (value === null || (typeof value === "string" && value.trim() === "")) return null;
+  return optionalString(body, "tradeName", 300);
+}
+
 export function registerCompanyRoutes(router: Router, services: ApiServices): void {
   /** Solo las empresas de las que el usuario es miembro, con su rol en cada una. */
   router.on("GET", "/api/companies", async ({ response, query, user }) => {
@@ -105,9 +124,10 @@ export function registerCompanyRoutes(router: Router, services: ApiServices): vo
   router.on("PATCH", "/api/companies/:companyId", async ({ request, response, params, user }) => {
     await requireCompanyAccess(services, user, params.companyId, "company:update");
     const body = await readJson(request);
+    rejectBlankRequired(body);
     const updates: UpdateCompanyDto = {
       legalName: optionalString(body, "legalName", 300),
-      tradeName: optionalString(body, "tradeName", 300),
+      tradeName: tradeNameUpdate(body),
       taxRegime: body.taxRegime === undefined ? undefined : requiredEnum(body, "taxRegime", TAX_REGIMES),
       isActive: optionalBoolean(body, "isActive"),
       isHabido: optionalBoolean(body, "isHabido"),

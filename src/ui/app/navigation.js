@@ -146,8 +146,8 @@ export const NAV_SECTIONS = [
         label: "Empresa",
         path: "configuracion/empresa",
         permission: "company:read",
-        summary: "Datos tributarios, domicilio, establecimiento y logo.",
-        planned: ["Razón social, nombre comercial y régimen", "Domicilio fiscal y código de establecimiento", "Logo y datos para PDF y ticket"],
+        summary: "Datos tributarios, domicilio fiscal y establecimiento.",
+        planned: ["Logo y datos comerciales para PDF y ticket"],
       },
       {
         id: "series",
