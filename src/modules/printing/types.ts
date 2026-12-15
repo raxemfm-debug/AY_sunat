@@ -158,4 +158,6 @@ export type PrintFormat = 'a4' | 'ticket-80mm';
 export interface PrintOptions {
   /** Optional branding override at print time */
   branding?: CompanyBranding;
+  /** Marca de agua diagonal en cada página (vista previa: "MUESTRA SIN VALOR TRIBUTARIO"). */
+  watermark?: string;
 }

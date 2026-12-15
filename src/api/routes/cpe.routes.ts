@@ -215,6 +215,7 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
       certificateData: certificate,
       solCredentials: solCredentials ?? undefined,
       customFetchFn: settings.sunatFetch,
+      branding: files.has("pdf") || files.has("ticket") ? await services.branding.forPrinting(company.id) : undefined,
     });
     // En cola desde el inicio, o reintento automático si SUNAT o la red fallaron al enviar.
     const job = queued || result.status === "ERROR_COMUNICACION"

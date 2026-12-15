@@ -18,6 +18,7 @@ import type { RetryPolicy } from "../modules/sunat-queue/retry-policy.js";
 import { SunatQueueService } from "../modules/sunat-queue/sunat-queue.service.js";
 import { SunatQueueWorker, type SunatQueueWorkerOptions } from "../modules/sunat-queue/sunat-queue.worker.js";
 import { SunatContextError, type SunatContext } from "../modules/sunat-queue/types.js";
+import { CompanyBrandingService } from "../modules/branding/company-branding.service.js";
 
 export interface EmissionSettings {
   /** Envío real a SUNAT. Apagado por defecto: la API solo calcula, firma y guarda. */
@@ -75,6 +76,8 @@ export interface ApiServices {
   signingCertificate(companyId: string): Promise<CertificateData | null>;
   /** Registros, preliquidación, resumen del período y descargas de archivos. */
   reports: ReportsService;
+  /** Logo y datos comerciales de la representación impresa. */
+  branding: CompanyBrandingService;
 }
 
 export interface SecuritySettings {
@@ -136,6 +139,7 @@ export function createApiServices(
   };
   const purchases = new PersistentPurchaseService(persistence.purchases);
   const accounting = new PersistentAccountingService(persistence.ledger);
+  const branding = new CompanyBrandingService(persistence.branding);
   const reports = new ReportsService({
     cpe: persistence.cpe,
     artifacts: persistence.cpeArtifacts,
@@ -143,6 +147,7 @@ export function createApiServices(
     jobs: persistence.sunatJobs,
     purchases,
     accounting,
+    brandingFor: (companyId) => branding.forPrinting(companyId),
   }, DEFAULT_REPORT_LIMITS, reportSettings);
   return {
     companies: persistence.companies,
@@ -157,6 +162,7 @@ export function createApiServices(
     purchases,
     accounting,
     reports,
+    branding,
     access,
     sessions: new SessionService(persistence.sessions, access, { ttlMs: authSettings.sessionTtlMs, now: authSettings.now }),
     loginThrottle: new LoginThrottle(persistence.loginAttempts, authSettings.throttle),

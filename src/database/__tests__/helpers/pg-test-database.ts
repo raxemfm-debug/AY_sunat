@@ -62,7 +62,7 @@ export async function truncateAll(pool: pg.Pool): Promise<void> {
   await pool.query(`TRUNCATE
     private.sunat_jobs, private.cpe_artifacts,
     private.sunat_batch_lines, private.sunat_batches,
-    private.company_credential_events, private.company_credentials,
+    private.company_credential_events, private.company_credentials, private.company_branding,
     private.login_attempts, private.user_sessions, private.company_membership_events, private.company_memberships, private.app_users,
     private.purchase_items, private.purchase_documents, private.purchase_suppliers,
     private.accounting_annual_closes, private.accounting_journal_entry_lines,

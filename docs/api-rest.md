@@ -92,6 +92,32 @@ por correo sigue funcionando igual.
 
 Sin `CREDENTIALS_MASTER_KEY` el estado se puede consultar, pero guardar responde `503 ENCRYPTION_NOT_CONFIGURED`.
 
+### Logo y datos para PDF y ticket
+
+| Método y ruta | Permiso |
+| --- | --- |
+| `GET /api/companies/:companyId/branding` | `company:read` · `{ settings, effectiveColors, logo, updatedAt }` (`logo` sin bytes) |
+| `PUT /api/companies/:companyId/branding` | `company:update` · reemplaza todos los datos comerciales |
+| `PUT /api/companies/:companyId/branding/logo` | `company:update` · `{ image: "data:image/png;base64,..." }` |
+| `GET /api/companies/:companyId/branding/logo` | `company:read` · la imagen |
+| `DELETE /api/companies/:companyId/branding/logo` | `company:update` |
+| `POST /api/companies/:companyId/branding/preview?format=a4\|ticket` | `company:read` · PDF de muestra |
+
+- `settings`: `primaryColor` y `accentColor` (`#RRGGBB`), `slogan`, `commercialAddress`, `phone`, `whatsapp`, `email`,
+  `website`, `socialMedia`, `commercialFooter` (hasta 300 caracteres, admite saltos de línea) y `bankAccounts`
+  (hasta 4: `bank`, `currency` PEN/USD, `accountType` Corriente/Ahorros/Detracciones opcional, `accountNumber`,
+  `cci` de 20 dígitos opcional). `PUT` reemplaza todo: lo que no se envía queda vacío. Campos vacíos o `null` se omiten.
+  Un error responde `400 INVALID_INPUT` con `details.fields: [{ field, message }]` (p. ej. `bankAccounts.0.cci`).
+- Logo: PNG o JPG reales (se revisan los bytes, no solo el tipo declarado), hasta 300 KB y entre 32 y 2000 px
+  por lado. SVG no se acepta. Se guarda en `private.company_branding` y solo lo ven miembros de la empresa.
+- El domicilio fiscal de la empresa se imprime siempre; `commercialAddress` se agrega como "Dirección comercial"
+  cuando es distinta.
+- El PDF y el ticket de cada emisión, y las descargas `/cpe/:id/files/pdf|ticket` y el ZIP del período,
+  usan los datos vigentes (también al volver a descargar comprobantes anteriores). El XML no cambia.
+- La vista previa usa los datos reales del emisor y un cliente y montos ficticios, con la marca de agua
+  "MUESTRA SIN VALOR TRIBUTARIO". Con cuerpo `{ branding: {...} }` muestra datos aún no guardados (no los guarda);
+  el logo es siempre el guardado.
+
 ### Empresas
 
 `GET /api/companies` lista solo las empresas de las que el usuario es miembro, con su rol.

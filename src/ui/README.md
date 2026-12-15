@@ -38,7 +38,7 @@ npm run api:dev
 | Compras | Registro de compras, SIRE RVIE/RCE (`purchases:read`) |
 | Contabilidad | Libros (`accounting:read`), Cierre mensual (`accounting:close_period`), Cierre anual (`accounting:annual_close`) |
 | Reportes | Reportes y descargas (`cpe:read`, `purchases:read` o `accounting:read`), Preliquidación 621 (`accounting:read`) |
-| Configuración | Empresa (`company:read`), Series (`series:read`), Certificado y Clave SOL (`credentials:read`), Usuarios (`members:read`) |
+| Configuración | Empresa e Impresión (`company:read`), Series (`series:read`), Certificado y Clave SOL (`credentials:read`), Usuarios (`members:read`) |
 
 El menú muestra solo lo que el rol permite en la empresa activa. Abrir una pantalla sin permiso desde un enlace
 muestra un aviso. Esto es comodidad visual: la API vuelve a validar cada permiso.
@@ -59,7 +59,16 @@ muestra un aviso. Esto es comodidad visual: la API vuelve a validar cada permiso
 - Con cambios sin guardar se pide confirmación antes de cambiar de pantalla o de empresa, cerrar sesión o cerrar la pestaña.
 - `#/empresas/nueva` registra una empresa (quien la registra queda como titular). Se llega desde esta pantalla
   o desde el aviso "Aún no tienes empresas".
-- Logo y datos comerciales para PDF y ticket: siguiente etapa (requieren guardarse en la base).
+
+## Configuración › Impresión
+
+- Logo, colores, eslogan, dirección comercial, teléfono, WhatsApp, correo, web, redes, mensaje al pie y hasta 4
+  cuentas bancarias del PDF A4 y el ticket. Titular y administrador editan; los demás roles ven y abren la vista previa.
+- El logo se guarda al elegirlo (PNG o JPG, hasta 300 KB); el resto con "Guardar cambios". El formulario valida lo mismo
+  que la API y marca cada campo; la API vuelve a validar.
+- "Vista previa A4" y "Vista previa ticket" abren un PDF de muestra con marca de agua en otra pestaña. Con cambios sin
+  guardar muestran los del formulario, sin guardarlos.
+- El domicilio fiscal (de Configuración › Empresa) se imprime siempre; la dirección comercial va aparte.
 
 ## Seguridad
 

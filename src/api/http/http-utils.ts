@@ -10,6 +10,7 @@ import { AccessDeniedError, DuplicateUserError, UserNotFoundError } from "../../
 import { SunatBatchError, type BatchErrorCode } from "../../modules/sunat-batch/sunat-batch.service.js";
 import { SunatQueueError, type QueueErrorCode } from "../../modules/sunat-queue/sunat-queue.service.js";
 import { SunatContextError, type SunatContextErrorCode } from "../../modules/sunat-queue/types.js";
+import { BrandingValidationError } from "../../modules/branding/branding-input.js";
 
 const BATCH_STATUS: Record<BatchErrorCode, number> = {
   NOTHING_TO_SUMMARIZE: 422,
@@ -280,6 +281,7 @@ export function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof SunatQueueError) return new ApiError(QUEUE_STATUS[error.code], error.code, error.message);
   if (error instanceof ReportError) return new ApiError(REPORT_STATUS[error.code], error.code, error.message);
   if (error instanceof SunatContextError) return new ApiError(CONTEXT_STATUS[error.code], error.code, error.message);
+  if (error instanceof BrandingValidationError) return new ApiError(400, "INVALID_INPUT", error.message, { fields: error.errors });
   if (error instanceof UserNotFoundError) return new ApiError(404, "USER_NOT_FOUND", "Usuario no encontrado.");
   if (isDatabaseError(error)) {
     if (error.code === "23505") return new ApiError(409, "CONFLICT", "El registro ya existe.");
