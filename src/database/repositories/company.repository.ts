@@ -92,7 +92,7 @@ export class CompanyRepository implements ICompanyRepository {
       ...existing,
       ...updates,
       legalName: updates.legalName ? updates.legalName.trim() : existing.legalName,
-      tradeName: updates.tradeName !== undefined ? updates.tradeName?.trim() : existing.tradeName,
+      tradeName: updates.tradeName === null ? undefined : updates.tradeName !== undefined ? updates.tradeName.trim() || undefined : existing.tradeName,
       establishmentCode:
         updates.establishmentCode !== undefined ? normalizeEstablishmentCode(updates.establishmentCode) : existing.establishmentCode,
       updatedAt: new Date().toISOString(),

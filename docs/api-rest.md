@@ -105,6 +105,9 @@ Sin `CREDENTIALS_MASTER_KEY` el estado se puede consultar, pero guardar responde
 | PATCH | `/api/companies/:companyId` | Actualizar datos comerciales y de domicilio |
 | GET / POST | `/api/companies/:companyId/series` | Listar / crear series |
 
+En `PATCH`, los campos omitidos no cambian. `tradeName: null` o `""` borra el nombre comercial; `legalName`,
+`ubigeo`, `department`, `province`, `district`, `addressLine` y `establishmentCode` no pueden enviarse vacíos (400).
+
 `establishmentCode` (opcional en `POST` y `PATCH`) es el código de establecimiento anexo registrado en SUNAT,
 de 4 dígitos; `0000` es el domicilio fiscal y es el valor por defecto. Va en `cbc:AddressTypeCode` de cada comprobante:
 sin él SUNAT rechaza facturas y notas de crédito (error 3030).

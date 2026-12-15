@@ -1,9 +1,10 @@
 import { api, ApiClientError, getToken, setToken } from "./api.js";
 import { readStoredCompany, resolveActiveCompany, storeActiveCompany } from "./companies.js";
 import { createCompanySelector } from "./company-selector.js";
+import { createCompanyForm } from "./company-settings.js";
 import { clear, h } from "./dom.js";
 import { canAccess, findNavItem, firstAllowedPath, visibleNavigation } from "./navigation.js";
-import { companyHref, COMPANIES_HREF, LOGIN_HREF, parseHash } from "./router.js";
+import { companyHref, COMPANIES_HREF, LOGIN_HREF, NEW_COMPANY_HREF, parseHash } from "./router.js";
 
 const REGIMES = { RMT: "Régimen MYPE Tributario", RER: "Régimen Especial", RG: "Régimen General", NRUS: "Nuevo RUS" };
 
@@ -12,6 +13,21 @@ const root = document.getElementById("app");
 let session = null;
 let notice = null;
 let renderToken = 0;
+/** Pantalla con cambios sin guardar: se pide confirmación antes de salir. */
+let unsavedChanges = false;
+let currentHash = location.hash;
+const LEAVE_MESSAGE = "Tienes cambios sin guardar. ¿Salir sin guardarlos?";
+
+function setUnsaved(value) {
+  unsavedChanges = value;
+}
+
+function confirmLeave() {
+  if (!unsavedChanges) return true;
+  if (!window.confirm(LEAVE_MESSAGE)) return false;
+  unsavedChanges = false;
+  return true;
+}
 
 function go(href, { replace = false } = {}) {
   if (location.hash === href) return void render();
@@ -142,6 +158,7 @@ function renderShell(company, currentPath) {
 }
 
 async function switchCompany(next, currentPath) {
+  if (!confirmLeave()) return;
   // Roles y permisos se vuelven a leer: pudieron cambiar desde el inicio de sesión.
   try {
     const fresh = await loadSession();
@@ -159,6 +176,7 @@ async function switchCompany(next, currentPath) {
 }
 
 async function logout() {
+  if (!confirmLeave()) return;
   try {
     await api("/api/auth/logout", { method: "POST" });
   } catch {
@@ -186,7 +204,7 @@ function renderNoCompanies() {
     h("section", { class: "card empty-state" },
       h("h1", {}, "Aún no tienes empresas"),
       h("p", {}, "Tu usuario no pertenece a ninguna empresa. Pide al titular que te agregue como miembro, o registra una empresa nueva."),
-      h("p", { class: "muted" }, "El registro de empresas desde la interfaz llega en la etapa de Configuración. Mientras tanto puedes usar POST /api/companies.")));
+      h("p", {}, h("a", { class: "btn primary", href: NEW_COMPANY_HREF }, "Registrar empresa"))));
 }
 
 function pageHeader(section, item, company) {
@@ -232,7 +250,7 @@ async function renderHome(main, company, token) {
     .filter((item) => item.path !== "inicio")
     .slice(0, 6);
 
-  body.replaceChildren(
+  body.replaceChildren(...[
     h("section", { class: "card" },
       h("h2", {}, "Empresa activa"),
       h("dl", { class: "facts" },
@@ -255,13 +273,89 @@ async function renderHome(main, company, token) {
           h("ul", { class: "shortcut-list" }, shortcuts.map((item) => h("li", {},
             h("a", { href: companyHref(company.companyId, item.path) }, h("strong", {}, item.label), h("span", {}, item.summary))))))
       : null,
-  );
+  ].filter(Boolean));
+}
+
+async function renderCompanySettings(main, company, token) {
+  const canEdit = company.permissions.includes("company:update");
+  const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando datos de la empresa…")));
+  main.append(holder);
+  let detail;
+  try {
+    detail = await api(`/api/companies/${encodeURIComponent(company.companyId)}`);
+  } catch (error) {
+    if (token !== renderToken) return;
+    holder.replaceChildren(h("section", { class: "card warning", role: "alert" }, h("p", {}, error.message)));
+    return;
+  }
+  if (token !== renderToken) return;
+
+  const { form } = createCompanyForm({
+    mode: "update",
+    company: detail,
+    canEdit,
+    onDirtyChange: setUnsaved,
+    onSubmit: async (patch) => {
+      await api(`/api/companies/${encodeURIComponent(company.companyId)}`, { method: "PATCH", body: patch });
+      unsavedChanges = false;
+      // La razón social aparece en el selector: se vuelve a leer la sesión.
+      try {
+        session = (await loadSession()) ?? session;
+      } catch {
+        // si falla, el selector se actualiza en el próximo inicio de sesión
+      }
+      notice = { kind: "info", text: "Datos de la empresa guardados." };
+      render();
+    },
+  });
+
+  holder.removeAttribute("aria-busy");
+  holder.className = "settings-page";
+  holder.replaceChildren(...[
+    canEdit
+      ? null
+      : h("div", { class: "notice info", role: "status" }, `Tu rol (${company.roleLabel}) puede ver estos datos. Solo el titular o un administrador pueden cambiarlos.`),
+    form,
+    h("section", { class: "card" },
+      h("h2", {}, "Logo y datos para PDF y ticket"),
+      h("p", { class: "muted" }, "El logo, teléfono, correo, web y cuentas bancarias de la representación impresa se configurarán aquí en la siguiente etapa."),
+      h("p", {}, h("a", { href: NEW_COMPANY_HREF }, "Registrar otra empresa"))),
+  ].filter(Boolean));
+}
+
+function renderNewCompany() {
+  setTitle("Registrar empresa");
+  const active = resolveActiveCompany(session.companies, null, readStoredCompany(localStorage, session.user.id));
+  const main = renderShell(active ?? null, "");
+  const back = () => go(active ? companyHref(active.companyId, "configuracion/empresa") : COMPANIES_HREF);
+  const { form } = createCompanyForm({
+    mode: "create",
+    canEdit: true,
+    onDirtyChange: setUnsaved,
+    onCancel: () => { if (confirmLeave()) back(); },
+    onSubmit: async (body) => {
+      const created = await api("/api/companies", { method: "POST", body });
+      unsavedChanges = false;
+      session = (await loadSession()) ?? session;
+      storeActiveCompany(localStorage, session.user.id, created.id);
+      notice = { kind: "info", text: `Registraste «${created.legalName}» y eres su titular. Sigue con las series y el certificado digital.` };
+      go(companyHref(created.id, "configuracion/empresa"));
+    },
+  });
+  main.append(
+    h("div", { class: "page-header" },
+      h("p", { class: "breadcrumb" }, "Configuración"),
+      h("h1", {}, "Registrar empresa"),
+      h("p", { class: "muted" }, "Quedarás como titular. Usa los datos de la Ficha RUC.")),
+    form);
 }
 
 // ---------- Ciclo de renderizado ----------
 
 async function render() {
   const token = ++renderToken;
+  unsavedChanges = false;
+  currentHash = location.hash;
   const route = parseHash(location.hash);
 
   if (!session && getToken()) {
@@ -283,6 +377,8 @@ async function render() {
     notice = null;
     return;
   }
+
+  if (route.name === "new-company") return renderNewCompany();
 
   if (route.name !== "company") {
     const active = resolveActiveCompany(session.companies, null, readStoredCompany(localStorage, session.user.id));
@@ -320,12 +416,22 @@ async function render() {
   main.append(pageHeader(found.section, found.item, company));
   if (!canAccess(found.item, company.permissions)) return renderForbidden(main, found.item, company);
   if (found.item.id === "inicio") return renderHome(main, company, token);
+  if (found.item.id === "empresa") return renderCompanySettings(main, company, token);
   renderPlaceholder(main, found.item);
 }
 
 window.addEventListener("hashchange", () => {
+  if (location.hash !== currentHash && !confirmLeave()) {
+    history.replaceState(null, "", currentHash);
+    return;
+  }
   document.body.classList.remove("menu-open");
   render();
+});
+window.addEventListener("beforeunload", (event) => {
+  if (!unsavedChanges) return;
+  event.preventDefault();
+  event.returnValue = "";
 });
 window.addEventListener("aysunat:session-expired", () => {
   session = null;

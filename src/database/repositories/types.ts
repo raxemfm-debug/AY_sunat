@@ -128,7 +128,8 @@ export interface CreateCompanyDto {
 
 export interface UpdateCompanyDto {
   legalName?: string;
-  tradeName?: string;
+  /** null borra el nombre comercial. */
+  tradeName?: string | null;
   taxRegime?: TaxRegimeCode;
   ubigeo?: string;
   department?: string;

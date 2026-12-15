@@ -60,6 +60,8 @@ describe.skipIf(!adminUrl)('Persistencia PostgreSQL real', () => {
       const updated = await persistence.companies.update(company.id, { tradeName: '  NUEVO NOMBRE ', isHabido: false });
       expect(updated.tradeName).toBe('NUEVO NOMBRE');
       expect(updated.isHabido).toBe(false);
+      const cleared = await persistence.companies.update(company.id, { tradeName: null });
+      expect(cleared.tradeName).toBeUndefined();
       expect(await persistence.companies.findById('no-es-uuid')).toBeNull();
       expect(await persistence.companies.findById('00000000-0000-0000-0000-000000000000')).toBeNull();
     });

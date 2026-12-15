@@ -116,6 +116,36 @@ a { color: var(--primary); }
 .shortcut-list a:hover { border-color: var(--primary); background: var(--primary-soft); }
 .shortcut-list span { color: var(--muted); font-size: .88rem; }
 
+/* Formularios */
+a.btn { display: inline-block; text-decoration: none; }
+.company-form, .settings-page { max-width: 920px; }
+.company-form fieldset { margin: 0 0 16px; min-width: 0; }
+.company-form legend { float: left; width: 100%; font-weight: 700; font-size: 1.05rem; margin-bottom: 12px; padding: 0; }
+.company-form legend + * { clear: both; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+.field-grid .span-2 { grid-column: 1 / -1; }
+.field { display: flex; flex-direction: column; min-width: 0; }
+.field label, .check-field label { font-weight: 600; margin-bottom: 5px; }
+.field input, .field select { font: inherit; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); width: 100%; }
+.field input[readonly], .field select:disabled { background: var(--bg); color: var(--muted); }
+.field input[aria-invalid="true"], .field select[aria-invalid="true"] { border-color: var(--err); box-shadow: 0 0 0 1px var(--err); }
+.field-ubigeo input, .field-establishmentCode input, .field-ruc input { font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+.field-establishmentCode { max-width: 260px; }
+.field-help { margin: 5px 0 0; font-size: .85rem; color: var(--muted); }
+.field-error { margin: 5px 0 0; font-size: .85rem; color: var(--err); font-weight: 600; }
+.field-note { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; font-size: .88rem; }
+.field-note.warn { background: var(--warn-bg); color: var(--warn); }
+.check-field { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; }
+.check-field input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--primary); }
+.check-field + .check-field { border-top: 1px solid #edf0f5; }
+.check-field .field-help { margin-top: 0; }
+.form-actions { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 0; background: linear-gradient(to top, var(--bg) 75%, transparent); }
+.btn:disabled { cursor: not-allowed; opacity: .6; }
+.form-status { color: var(--muted); font-size: .9rem; }
+.company-form .form-error { margin: 0 0 16px; }
+.company-form .form-error ul { margin: 6px 0 0; padding-left: 20px; }
+.company-form .form-error a { color: inherit; }
+
 /* Pantallas pequeñas: menú lateral desplegable */
 @media (max-width: 900px) {
   .menu-toggle { display: inline-block; }
@@ -125,7 +155,10 @@ a { color: var(--primary); }
   .user-name { display: none; }
   .topbar { gap: 10px; padding: 0 12px; }
   .topbar > .brand { display: none; }
-  .company-trigger { max-width: 60vw; }
+  .company-selector { flex: 1 1 auto; }
+  .company-trigger { max-width: 100%; width: 100%; }
+  .user-area { flex-shrink: 0; }
   .user-area .btn { padding: 8px 10px; font-size: .88rem; }
+  .field-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }

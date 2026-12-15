@@ -87,6 +87,20 @@ describe("API REST persistente (almacenamiento en memoria)", () => {
       expect(list.json.data.map((s: { series: string }) => s.series)).toContain("F002");
       expect((await api.request("POST", `/api/companies/${companyId}/series`, { cpeType: "01", series: "F002" })).status).toBe(409);
     });
+
+    it("borra el nombre comercial con null o vacío y no deja vaciar campos obligatorios", async () => {
+      await api.request("PATCH", `/api/companies/${companyId}`, { tradeName: "TEMPORAL" });
+      const cleared = await api.request("PATCH", `/api/companies/${companyId}`, { tradeName: "" });
+      expect(cleared.status).toBe(200);
+      expect(cleared.json.tradeName).toBeUndefined();
+      await api.request("PATCH", `/api/companies/${companyId}`, { tradeName: "OTRO" });
+      expect((await api.request("PATCH", `/api/companies/${companyId}`, { tradeName: null })).json.tradeName).toBeUndefined();
+      for (const field of ["legalName", "addressLine", "ubigeo", "establishmentCode"]) {
+        const blank = await api.request("PATCH", `/api/companies/${companyId}`, { [field]: "  " });
+        expect(blank.status, field).toBe(400);
+      }
+      expect((await api.request("GET", `/api/companies/${companyId}`)).json.legalName).toBeTruthy();
+    });
   });
 
   describe("emisión de comprobantes", () => {
