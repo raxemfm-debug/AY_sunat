@@ -15,6 +15,7 @@
     "doctor": "node --import tsx src/api/cli/doctor.ts",
     "sunat:beta": "node --env-file-if-exists=.env --import tsx src/api/cli/sunat-beta.ts",
     "test:db": "vitest run src/database src/api src/modules/auth",
+    "test:migrations": "vitest run src/database/__tests__/migrations-clean-db.test.ts",
     "user:create": "node --env-file=.env --import tsx src/api/cli/create-user.ts",
     "credentials:keygen": "node --import tsx src/api/cli/credentials-keygen.ts",
     "credentials:rotate": "node --env-file=.env --import tsx src/api/cli/credentials-rotate.ts"
