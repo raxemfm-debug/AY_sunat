@@ -251,7 +251,7 @@ export function validateAndSanitizeBranding(
   const tradeName = cleanStr(raw.tradeName, 150) || cleanStr(issuer?.tradeName, 150);
   const legalName = cleanStr(issuer?.legalName, 200) || 'EMISOR ELECTRÓNICO';
   const slogan = cleanStr(raw.slogan, 200);
-  const commercialAddress = cleanStr(raw.commercialAddress, 250) || cleanStr(issuer?.address, 250);
+  const commercialAddress = cleanStr(raw.commercialAddress, 250);
 
   // Teléfono
   let phone: string | undefined = undefined;

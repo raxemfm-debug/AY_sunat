@@ -16,6 +16,35 @@ import {
 } from './branding-validator.js';
 
 type PdfDoc = InstanceType<typeof PDFDocument>;
+
+/** Domicilio fiscal y, si es distinta, la dirección comercial. */
+function addressLines(fiscal: string | undefined, commercial: string | undefined): string[] {
+  const lines: string[] = [];
+  const f = fiscal?.trim();
+  const c = commercial?.trim();
+  if (f) lines.push(f);
+  if (c && c.toLowerCase() !== f?.toLowerCase()) lines.push(f ? `Dirección comercial: ${c}` : c);
+  return lines;
+}
+
+/** Texto diagonal, tenue, centrado en la página; no mueve la posición de escritura ni salta de página. */
+function drawWatermark(doc: PdfDoc, text: string): void {
+  const { width, height } = doc.page;
+  const x = doc.x, y = doc.y;
+  const diagonal = Math.hypot(width, height);
+  doc.save();
+  doc.font('Helvetica-Bold').fontSize(10);
+  // Que el texto ocupe como mucho el 70 % de la diagonal.
+  const size = Math.max(8, Math.min(44, (10 * diagonal * 0.7) / doc.widthOfString(text)));
+  doc.fontSize(size);
+  const textWidth = doc.widthOfString(text);
+  doc.rotate(-Math.atan2(height, width) * 180 / Math.PI, { origin: [width / 2, height / 2] });
+  doc.fillColor('#DC2626').fillOpacity(0.12);
+  doc.text(text, width / 2 - textWidth / 2, height / 2 - size / 2, { lineBreak: false });
+  doc.restore();
+  doc.x = x;
+  doc.y = y;
+}
 const INK = '#1F2937';
 const MUTED = '#64748B';
 const LINE = '#CBD5E1';
@@ -67,15 +96,17 @@ export class CpePrintService {
       width: 280,
     });
 
+    const watermark = options?.watermark?.trim() || undefined;
     return format === 'a4'
-      ? this.renderA4(cpe, qr, sanitized)
-      : this.renderTicket(cpe, qr, sanitized);
+      ? this.renderA4(cpe, qr, sanitized, watermark)
+      : this.renderTicket(cpe, qr, sanitized, watermark);
   }
 
   private renderA4(
     cpe: PrintableCpe,
     qr: Buffer,
-    branding: SanitizedBranding
+    branding: SanitizedBranding,
+    watermark?: string
   ): Promise<Buffer> {
     const primaryColor = branding.primaryColor;
     return this.toBuffer(
@@ -84,6 +115,7 @@ export class CpePrintService {
         margins: { top: 34, bottom: 34, left: A4_LEFT, right: A4_RIGHT },
         autoFirstPage: true,
       }) as PdfDoc,
+      watermark,
       (doc) => {
         let y = 34;
         this.drawA4Header(doc, cpe, branding, primaryColor, y);
@@ -162,10 +194,10 @@ export class CpePrintService {
       textY += 10;
     }
 
-    const address = branding.commercialAddress;
-    if (address) {
-      doc.font('Helvetica').fontSize(7).fillColor(MUTED).text(address, textLeft, textY, { width: maxTextWidth });
-      textY += 9;
+    // Domicilio fiscal siempre; la dirección comercial (local o tienda) va aparte si es distinta.
+    for (const line of addressLines(cpe.issuer.address, branding.commercialAddress)) {
+      doc.font('Helvetica').fontSize(7).fillColor(MUTED).text(line, textLeft, textY, { width: maxTextWidth });
+      textY += doc.heightOfString(line, { width: maxTextWidth }) + 1.5;
     }
 
     // Datos de contacto comercial
@@ -386,12 +418,21 @@ export class CpePrintService {
   private renderTicket(
     cpe: PrintableCpe,
     qr: Buffer,
-    branding: SanitizedBranding
+    branding: SanitizedBranding,
+    watermark?: string
   ): Promise<Buffer> {
     const width = 226.77; // 80 mm in points
     const accountsCount = branding.bankAccounts.length;
     const creditHeight = cpe.credit ? 44 + cpe.credit.installments.length * 11 : 0;
-    const baseHeight = 420 + (branding.logo ? 45 : 0) + (accountsCount * 18) + creditHeight;
+    // Encabezado y pie variables: domicilio fiscal, dirección comercial, eslogan y pie comercial.
+    const wrapped = (text: string | undefined, perLine: number, lineHeight: number) =>
+      text ? text.split('\n').reduce((sum, part) => sum + Math.max(1, Math.ceil(part.length / perLine)), 0) * lineHeight : 0;
+    const headerHeight =
+      wrapped(cpe.issuer.address, 42, 10) +
+      wrapped(branding.commercialAddress ? `Dirección comercial: ${branding.commercialAddress}` : undefined, 42, 10) +
+      (branding.slogan ? 12 : 0) +
+      wrapped(branding.commercialFooter, 48, 9);
+    const baseHeight = 420 + (branding.logo ? 45 : 0) + (accountsCount * 18) + creditHeight + headerHeight;
     const estimatedHeight = Math.max(
       baseHeight,
       baseHeight + cpe.lines.reduce((sum, line) => sum + 39 + Math.ceil(line.description.length / 28) * 9, 0)
@@ -402,6 +443,7 @@ export class CpePrintService {
         size: [width, estimatedHeight],
         margins: { top: 12, bottom: 12, left: 10, right: 10 },
       }) as PdfDoc,
+      watermark,
       (doc) => {
         const left = 10, content = width - 20;
         let y = 14;
@@ -441,8 +483,10 @@ export class CpePrintService {
         }
 
         centered(`R.U.C. ${cpe.issuer.ruc}`, 8);
-        const addr = branding.commercialAddress;
-        if (addr) centered(addr, 7);
+        for (const line of addressLines(cpe.issuer.address, branding.commercialAddress)) {
+          doc.font('Helvetica').fontSize(7).fillColor(INK).text(line, left, y, { width: content, align: 'center' });
+          y += doc.heightOfString(line, { width: content }) + 3;
+        }
 
         const contactLine = [branding.phone, branding.whatsapp && `Wsp: ${branding.whatsapp}`].filter(Boolean).join(' | ');
         if (contactLine) centered(contactLine, 7);
@@ -554,13 +598,17 @@ export class CpePrintService {
     return y;
   }
 
-  private toBuffer(doc: PdfDoc, draw: (doc: PdfDoc) => void): Promise<Buffer> {
+  private toBuffer(doc: PdfDoc, watermark: string | undefined, draw: (doc: PdfDoc) => void): Promise<Buffer> {
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = [];
       doc.on('data', (chunk: Buffer) => chunks.push(chunk));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
       try {
+        if (watermark) {
+          drawWatermark(doc, watermark);
+          doc.on('pageAdded', () => drawWatermark(doc, watermark));
+        }
         draw(doc);
         doc.end();
       } catch (error) {

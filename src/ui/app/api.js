@@ -70,3 +70,31 @@ export async function api(path, { method = "GET", body } = {}) {
   }
   return payload;
 }
+
+/** Solicitud que devuelve un archivo (PDF, imagen). Los errores llegan como JSON igual que en api(). */
+export async function apiBlob(path, { method = "GET", body } = {}) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  let response;
+  try {
+    response = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
+  } catch {
+    throw networkError();
+  }
+  if (!response.ok) {
+    let error = {};
+    try {
+      error = (await response.json())?.error ?? {};
+    } catch {
+      // sin cuerpo JSON
+    }
+    if (response.status === 401 && token) {
+      setToken(null);
+      window.dispatchEvent(new CustomEvent("aysunat:session-expired"));
+    }
+    throw new ApiClientError(response.status, error.code ?? "HTTP_ERROR", error.message ?? `Error ${response.status} del servidor.`, error.details);
+  }
+  return response.blob();
+}

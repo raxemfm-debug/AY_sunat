@@ -147,7 +147,15 @@ export const NAV_SECTIONS = [
         path: "configuracion/empresa",
         permission: "company:read",
         summary: "Datos tributarios, domicilio fiscal y establecimiento.",
-        planned: ["Logo y datos comerciales para PDF y ticket"],
+        planned: [],
+      },
+      {
+        id: "impresion",
+        label: "Impresión",
+        path: "configuracion/impresion",
+        permission: "company:read",
+        summary: "Logo, colores, datos comerciales y cuentas bancarias del PDF y el ticket.",
+        planned: [],
       },
       {
         id: "series",

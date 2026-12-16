@@ -2,6 +2,7 @@ import { api, ApiClientError, getToken, setToken } from "./api.js";
 import { readStoredCompany, resolveActiveCompany, storeActiveCompany } from "./companies.js";
 import { createCompanySelector } from "./company-selector.js";
 import { createCompanyForm } from "./company-settings.js";
+import { renderPrintingSettings } from "./printing-settings.js";
 import { clear, h } from "./dom.js";
 import { canAccess, findNavItem, firstAllowedPath, visibleNavigation } from "./navigation.js";
 import { companyHref, COMPANIES_HREF, LOGIN_HREF, NEW_COMPANY_HREF, parseHash } from "./router.js";
@@ -318,8 +319,11 @@ async function renderCompanySettings(main, company, token) {
     form,
     h("section", { class: "card" },
       h("h2", {}, "Logo y datos para PDF y ticket"),
-      h("p", { class: "muted" }, "El logo, teléfono, correo, web y cuentas bancarias de la representación impresa se configurarán aquí en la siguiente etapa."),
-      h("p", {}, h("a", { href: NEW_COMPANY_HREF }, "Registrar otra empresa"))),
+      h("p", { class: "muted" }, "El logo, los colores, el teléfono, el correo, la web y las cuentas bancarias de la representación impresa están en Impresión."),
+      h("p", {},
+        h("a", { href: companyHref(company.companyId, "configuracion/impresion") }, "Ir a Impresión"),
+        " · ",
+        h("a", { href: NEW_COMPANY_HREF }, "Registrar otra empresa"))),
   ].filter(Boolean));
 }
 
@@ -417,6 +421,17 @@ async function render() {
   if (!canAccess(found.item, company.permissions)) return renderForbidden(main, found.item, company);
   if (found.item.id === "inicio") return renderHome(main, company, token);
   if (found.item.id === "empresa") return renderCompanySettings(main, company, token);
+  if (found.item.id === "impresion") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando datos de impresión…")));
+    main.append(holder);
+    return renderPrintingSettings(holder, {
+      companyId: company.companyId,
+      canEdit: company.permissions.includes("company:update"),
+      roleLabel: company.roleLabel,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
+  }
   renderPlaceholder(main, found.item);
 }
 

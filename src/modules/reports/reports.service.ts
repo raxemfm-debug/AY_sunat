@@ -8,6 +8,7 @@ import type { CompanyEntity, CpeDocumentEntity } from "../../database/repositori
 import type { PersistentPurchaseService } from "../purchases/persistent-purchase-service.js";
 import type { PersistentAccountingService } from "../accounting/persistent-accounting-service.js";
 import { CpePrintService } from "../printing/pdf-renderer.js";
+import type { CompanyBranding } from "../printing/types.js";
 import { calculatePdt621 } from "../pdt621/pdt621-calculator.js";
 import type { Pdt621Input, Pdt621Result } from "../pdt621/types.js";
 import { generateRvieExport } from "../sire/rvie-generator.js";
@@ -125,6 +126,8 @@ export class ReportsService {
       jobs: ISunatJobRepository;
       purchases: PersistentPurchaseService;
       accounting: PersistentAccountingService;
+      /** Logo y datos comerciales de la empresa para el PDF y el ticket. */
+      brandingFor?: (companyId: string) => Promise<CompanyBranding | undefined>;
     },
     private readonly limits: ReportLimits = DEFAULT_REPORT_LIMITS,
     settings: ReportSettings = {},
@@ -256,7 +259,8 @@ export class ReportsService {
     const base = cpeBaseName(company.ruc, doc);
     if (kind === "pdf" || kind === "ticket") {
       if (!doc.xmlHash) throw new ReportError("CPE_NOT_SIGNED", "El comprobante no llegó a firmarse: no tiene representación impresa.");
-      const body = await this.printer.render(printableFromStored(company, doc, items), kind === "pdf" ? "a4" : "ticket-80mm");
+      const branding = await this.deps.brandingFor?.(company.id);
+      const body = await this.printer.render(printableFromStored(company, doc, items), kind === "pdf" ? "a4" : "ticket-80mm", { branding });
       return { body, contentType: "application/pdf", fileName: kind === "pdf" ? `${base}.pdf` : `${base}-ticket.pdf` };
     }
     const artifact = await this.deps.artifacts.find(doc.id);
@@ -295,6 +299,7 @@ export class ReportsService {
     if (documents.length > max) {
       throw new ReportError("ARCHIVE_TOO_LARGE", `El período tiene ${documents.length} comprobantes; el máximo por descarga es ${max}${kinds.has("pdf") ? " con PDF (descarga solo XML y CDR, o filtra por tipo)" : ""}.`);
     }
+    const branding = kinds.has("pdf") ? await this.deps.brandingFor?.(company.id) : undefined;
     const zip = new JSZip();
     const index: string[] = ["\uFEFFComprobante,Estado,XML,CDR,PDF"];
     for (const doc of documents) {
@@ -311,7 +316,7 @@ export class ReportsService {
       }
       if (kinds.has("pdf")) {
         const { items } = await this.loadCpe(company, doc.id);
-        zip.file(`pdf/${base}.pdf`, await this.printer.render(printableFromStored(company, doc, items), "a4"));
+        zip.file(`pdf/${base}.pdf`, await this.printer.render(printableFromStored(company, doc, items), "a4", { branding }));
         row[4] = "SI";
       }
       index.push(row.join(","));

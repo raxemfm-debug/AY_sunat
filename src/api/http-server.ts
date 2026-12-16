@@ -10,6 +10,7 @@ import { registerAuthRoutes } from "./routes/auth.routes.js";
 import { registerCompanyRoutes } from "./routes/companies.routes.js";
 import { registerCpeRoutes } from "./routes/cpe.routes.js";
 import { registerCredentialRoutes } from "./routes/credentials.routes.js";
+import { registerBrandingRoutes } from "./routes/branding.routes.js";
 import { registerMemberRoutes } from "./routes/members.routes.js";
 import { registerReportRoutes } from "./routes/reports.routes.js";
 import { registerPurchaseRoutes } from "./routes/purchases.routes.js";
@@ -47,6 +48,7 @@ export function createApiServer(input: ApiServerOptions): Server {
   registerCompanyRoutes(router, services);
   registerMemberRoutes(router, services);
   registerCredentialRoutes(router, services);
+  registerBrandingRoutes(router, services);
   registerCpeRoutes(router, services);
   registerSunatBatchRoutes(router, services);
   registerSunatQueueRoutes(router, services);
@@ -102,6 +104,12 @@ export function createApiServer(input: ApiServerOptions): Server {
         sessionTokenHash: session?.tokenHash,
       });
     } catch (error) {
+      // Cuerpo a medio leer (p. ej. 413): se descarta el resto y se cierra la conexión,
+      // para que el cliente reciba la respuesta en vez de quedarse esperando.
+      if (!request.complete) {
+        response.setHeader("connection", "close");
+        request.resume();
+      }
       const apiError = toApiError(error);
       if (apiError) {
         const body: Record<string, unknown> = { code: apiError.code, message: apiError.message };

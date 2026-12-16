@@ -28,6 +28,8 @@ import { ISunatJobRepository, MemorySunatJobRepository } from './repositories/su
 import { PostgresSunatJobRepository } from './postgres/postgres-sunat-job.repository.js';
 import { ICpeArtifactRepository, MemoryCpeArtifactRepository } from './repositories/cpe-artifact.repository.js';
 import { PostgresCpeArtifactRepository } from './postgres/postgres-cpe-artifact.repository.js';
+import { ICompanyBrandingRepository, MemoryCompanyBrandingRepository } from './repositories/company-branding.repository.js';
+import { PostgresCompanyBrandingRepository } from './postgres/postgres-company-branding.repository.js';
 
 export interface Persistence {
   kind: 'postgres' | 'memory';
@@ -48,6 +50,8 @@ export interface Persistence {
   sunatJobs: ISunatJobRepository;
   /** XML firmado y CDR de cada comprobante. */
   cpeArtifacts: ICpeArtifactRepository;
+  /** Logo y datos comerciales para el PDF y el ticket. */
+  branding: ICompanyBrandingRepository;
   close(): Promise<void>;
 }
 
@@ -89,6 +93,7 @@ export function createPersistence(options: PersistenceOptions = {}): Persistence
     sunatBatches: new MemorySunatBatchRepository(),
     sunatJobs: new MemorySunatJobRepository(),
     cpeArtifacts: new MemoryCpeArtifactRepository(),
+    branding: new MemoryCompanyBrandingRepository(async (id) => (await companies.findById(id)) !== null),
     close: async () => undefined,
   };
 }
@@ -108,6 +113,7 @@ function postgresPersistence(pool: Pool, close: () => Promise<void>): Persistenc
     sunatBatches: new PostgresSunatBatchRepository(pool),
     sunatJobs: new PostgresSunatJobRepository(pool),
     cpeArtifacts: new PostgresCpeArtifactRepository(pool),
+    branding: new PostgresCompanyBrandingRepository(pool),
     close,
   };
 }

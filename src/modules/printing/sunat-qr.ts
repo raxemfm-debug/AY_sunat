@@ -46,7 +46,8 @@ export function mergeBranding(cpe: PrintableCpe, options?: PrintOptions): Compan
     ...base,
     ...override,
     tradeName: override.tradeName ?? base.tradeName ?? cpe.issuer.tradeName,
-    commercialAddress: override.commercialAddress ?? base.commercialAddress ?? cpe.issuer.address,
+    // Sin respaldo en el domicilio fiscal: ese se imprime siempre aparte.
+    commercialAddress: override.commercialAddress ?? base.commercialAddress,
     phone: override.phone ?? base.phone ?? cpe.issuer.phone,
     email: override.email ?? base.email ?? cpe.issuer.email,
     bankAccounts: override.bankAccounts ?? base.bankAccounts,

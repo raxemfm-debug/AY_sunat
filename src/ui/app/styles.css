@@ -162,3 +162,30 @@ a.btn { display: inline-block; text-decoration: none; }
   .field-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+
+/* Configuración › Impresión */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.visually-hidden:focus + .btn { outline: 2px solid var(--primary); outline-offset: 2px; }
+.printing-form { display: grid; gap: 16px; }
+.field textarea { font: inherit; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); width: 100%; resize: vertical; }
+.field textarea[readonly] { background: var(--bg); color: var(--muted); }
+.field textarea[aria-invalid="true"] { border-color: var(--err); box-shadow: 0 0 0 1px var(--err); }
+.color-row { display: flex; gap: 8px; align-items: center; }
+.color-row .color-picker { width: 44px; height: 40px; padding: 2px; flex: none; cursor: pointer; }
+.color-row .color-text { text-transform: uppercase; font-family: ui-monospace, Consolas, monospace; }
+.logo-row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.logo-box { width: 220px; display: grid; gap: 6px; }
+.logo-preview { max-width: 220px; max-height: 110px; object-fit: contain; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--surface); }
+.logo-empty { height: 90px; display: grid; place-items: center; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); }
+.logo-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.btn.busy { opacity: .6; pointer-events: none; }
+.btn.danger { color: var(--err); }
+.account-list { display: grid; gap: 12px; margin-bottom: 12px; }
+.account-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1.6fr 1.8fr auto; gap: 10px; align-items: end; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px 12px; margin: 0; }
+.account-row legend { font-size: .85rem; color: var(--muted); padding: 0 4px; }
+.account-remove { align-self: end; margin-bottom: 2px; }
+@media (max-width: 900px) {
+  .account-row { grid-template-columns: 1fr 1fr; }
+  .account-row .account-accountNumber, .account-row .account-cci { grid-column: 1 / -1; }
+}
+label.btn { display: inline-block; }
