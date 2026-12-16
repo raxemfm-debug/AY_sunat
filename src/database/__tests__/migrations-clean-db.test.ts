@@ -8,10 +8,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * recién creada y comprueba la tabla de marca (private.company_branding): estructura,
  * restricciones, RLS y permisos.
  *
- * Para que la prueba de permisos sea exigente, la base imita a Supabase: toda tabla y
- * secuencia nueva queda concedida por defecto a anon, authenticated y service_role. Así, si
- * una migración olvida su REVOKE, la prueba falla (en un PostgreSQL vacío, sin esto, esos
- * roles nunca tendrían acceso y el olvido pasaría desapercibido).
+ * Para que la prueba de permisos sea exigente, la base se crea con privilegios por defecto
+ * "hostiles": toda tabla y secuencia nueva queda concedida a PUBLIC, anon, authenticated y
+ * service_role (más que Supabase, que no concede a PUBLIC). Así, si una migración olvida
+ * revocar alguno de ellos, la prueba falla; en un PostgreSQL vacío, sin esto, esos roles
+ * nunca tendrían acceso y el olvido pasaría desapercibido.
  *
  * Necesita TEST_DATABASE_URL (usuario con permiso para crear bases y roles). Si además
  * CI_REQUIRE_DATABASE=1, la ausencia de la URL es un error en lugar de omitir la prueba.
@@ -20,6 +21,7 @@ const adminUrl = process.env.TEST_DATABASE_URL;
 const requireDatabase = process.env.CI_REQUIRE_DATABASE === '1';
 const MIGRATIONS_DIR = path.resolve(process.cwd(), 'supabase/migrations');
 const BRANDING_MIGRATION = '20261215000100_company_branding.sql';
+const ACCOUNTING_REVOKE_MIGRATION = '20261216000100_revoke_public_accounting.sql';
 const RESTRICTED_ROLES = ['anon', 'authenticated', 'service_role'] as const;
 const TABLE_PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] as const;
 
@@ -61,10 +63,10 @@ describe.skipIf(!adminUrl)('Migraciones en PostgreSQL limpio', () => {
     url.pathname = `/${dbName}`;
     pool = new pg.Pool({ connectionString: url.toString(), max: 4 });
 
-    // Privilegios por defecto como en Supabase (ver comentario inicial).
+    // Privilegios por defecto hostiles (ver comentario inicial).
     await pool.query(`
-      ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO anon, authenticated, service_role;
-      ALTER DEFAULT PRIVILEGES GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+      ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO PUBLIC, anon, authenticated, service_role;
+      ALTER DEFAULT PRIVILEGES GRANT ALL ON SEQUENCES TO PUBLIC, anon, authenticated, service_role;
     `);
 
     files = (await readdir(MIGRATIONS_DIR)).filter((file) => file.endsWith('.sql')).sort();
@@ -161,7 +163,7 @@ describe.skipIf(!adminUrl)('Migraciones en PostgreSQL limpio', () => {
     );
     expect(acl).toEqual([]);
 
-    for (const role of RESTRICTED_ROLES) {
+    for (const role of ['public', ...RESTRICTED_ROLES]) {
       for (const privilege of TABLE_PRIVILEGES) {
         const { rows } = await pool.query<{ ok: boolean }>(
           `SELECT has_table_privilege($1, 'private.company_branding', $2) AS ok`, [role, privilege],
@@ -196,6 +198,36 @@ describe.skipIf(!adminUrl)('Migraciones en PostgreSQL limpio', () => {
         ORDER BY 1, 2`,
     );
     expect(rows).toEqual([]);
+  });
+
+  it('las cinco tablas contables no conceden nada a PUBLIC ni a roles de Supabase', async () => {
+    const tables = [
+      'private.accounting_fiscal_years',
+      'private.accounting_periods',
+      'private.accounting_journal_entries',
+      'private.accounting_journal_entry_lines',
+      'private.accounting_annual_closes',
+    ];
+    for (const table of tables) {
+      const { rows: acl } = await pool.query<{ grantee: string; privilege_type: string }>(
+        `SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee, a.privilege_type
+           FROM pg_class c, aclexplode(c.relacl) a
+          WHERE c.oid = $1::regclass AND a.grantee <> c.relowner`,
+        [table],
+      );
+      expect(acl, `${table} no debería conceder privilegios`).toEqual([]);
+      for (const role of ['public', ...RESTRICTED_ROLES]) {
+        for (const privilege of TABLE_PRIVILEGES) {
+          const { rows } = await pool.query<{ ok: boolean }>(`SELECT has_table_privilege($1, $2, $3) AS ok`, [role, table, privilege]);
+          expect(rows[0].ok, `${role} no debería tener ${privilege} en ${table}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('la migración de cierre contable puede reejecutarse', async () => {
+    await pool.query(await readFile(path.join(MIGRATIONS_DIR, ACCOUNTING_REVOKE_MIGRATION), 'utf8'));
+    expect(files).toContain(ACCOUNTING_REVOKE_MIGRATION);
   });
 
   describe('restricciones y comportamiento', () => {
