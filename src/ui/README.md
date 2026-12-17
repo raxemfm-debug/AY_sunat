@@ -70,6 +70,15 @@ muestra un aviso. Esto es comodidad visual: la API vuelve a validar cada permiso
   guardar muestran los del formulario, sin guardarlos.
 - El domicilio fiscal (de Configuración › Empresa) se imprime siempre; la dirección comercial va aparte.
 
+## Configuración › Series
+
+- Todos los roles con `series:read` ven la tabla: tipo, serie, descripción, último número emitido, siguiente número y estado.
+- Titular y administrador (`series:create`) agregan series de factura (F…), boleta (B…) y nota de crédito (F… si es de
+  facturas, B… si es de boletas). La serie se escribe en mayúsculas y se avisa si ya existe para ese tipo.
+- «Último número emitido» sirve para continuar la numeración de otro sistema: con 1250, el siguiente comprobante es
+  `F002-00001251`. La pantalla muestra ese primer número antes de guardar.
+- Una serie creada no se renombra ni se borra desde AYSunat. Con datos escritos sin guardar se pide confirmación antes de salir.
+
 ## Seguridad
 
 - El token de sesión se guarda en `sessionStorage` (se borra al cerrar la pestaña). Una respuesta 401 cierra la sesión local.

@@ -3,6 +3,7 @@ import { readStoredCompany, resolveActiveCompany, storeActiveCompany } from "./c
 import { createCompanySelector } from "./company-selector.js";
 import { createCompanyForm } from "./company-settings.js";
 import { renderPrintingSettings } from "./printing-settings.js";
+import { renderSeriesSettings } from "./series-settings.js";
 import { clear, h } from "./dom.js";
 import { canAccess, findNavItem, firstAllowedPath, visibleNavigation } from "./navigation.js";
 import { companyHref, COMPANIES_HREF, LOGIN_HREF, NEW_COMPANY_HREF, parseHash } from "./router.js";
@@ -427,6 +428,17 @@ async function render() {
     return renderPrintingSettings(holder, {
       companyId: company.companyId,
       canEdit: company.permissions.includes("company:update"),
+      roleLabel: company.roleLabel,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
+  }
+  if (found.item.id === "series") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando series…")));
+    main.append(holder);
+    return renderSeriesSettings(holder, {
+      companyId: company.companyId,
+      canCreate: company.permissions.includes("series:create"),
       roleLabel: company.roleLabel,
       onDirtyChange: setUnsaved,
       isCurrent: () => token === renderToken,
