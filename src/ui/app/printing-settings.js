@@ -100,7 +100,7 @@ export async function renderPrintingSettings(holder, { companyId, canEdit, roleL
       const label = index !== undefined ? `Cuenta ${Number(index) + 1} (${part === "cci" ? "CCI" : part === "bank" ? "banco" : "número"})` : LABELS[name] ?? "Cuentas";
       return h("li", {}, h("a", { href: `#${id}`, on: { click: (event) => { event.preventDefault(); document.getElementById(id)?.focus(); } } }, `${label}: ${text}`));
     });
-    summary.replaceChildren(h("strong", {}, message), items.length ? h("ul", {}, items) : null);
+    summary.replaceChildren(h("strong", {}, message), ...(items.length ? [h("ul", {}, items)] : []));
     summary.hidden = false;
     summary.focus();
   }
