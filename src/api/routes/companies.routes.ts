@@ -17,6 +17,15 @@ import { ROLE_LABELS } from "../../modules/auth/permissions.js";
 
 const TAX_REGIMES = ["RMT", "RER", "RG", "NRUS"] as const satisfies readonly TaxRegimeCode[];
 const SERIES_CPE_TYPES = ["01", "03", "07", "08", "09"] as const;
+/** Primera letra que SUNAT exige a cada serie electrónica (notas: F si modifican facturas, B si boletas). */
+const SERIES_PREFIXES: Record<(typeof SERIES_CPE_TYPES)[number], string[]> = {
+  "01": ["F"],
+  "03": ["B"],
+  "07": ["F", "B"],
+  "08": ["F", "B"],
+  "09": ["T"],
+};
+const MAX_CORRELATIVE = 99_999_999;
 
 /**
  * Representación pública: las credenciales nunca salen de la API, solo si están configuradas.
@@ -149,13 +158,18 @@ export function registerCompanyRoutes(router: Router, services: ApiServices): vo
     const body = await readJson(request);
     const series = requiredString(body, "series", 4).toUpperCase();
     if (!/^[A-Z0-9]{4}$/.test(series)) throw new ApiError(400, "INVALID_INPUT", "series debe tener 4 caracteres alfanuméricos.");
+    const cpeType = requiredEnum(body, "cpeType", SERIES_CPE_TYPES);
+    const prefixes = SERIES_PREFIXES[cpeType];
+    if (!prefixes.includes(series[0])) {
+      throw new ApiError(400, "INVALID_INPUT", `La serie para el tipo ${cpeType} debe empezar con ${prefixes.join(" o ")}.`);
+    }
     const initial = body.initialCorrelative;
-    if (initial !== undefined && (!Number.isSafeInteger(initial) || Number(initial) < 0)) {
-      throw new ApiError(400, "INVALID_INPUT", "initialCorrelative debe ser un entero mayor o igual a 0.");
+    if (initial !== undefined && (!Number.isSafeInteger(initial) || Number(initial) < 0 || Number(initial) > MAX_CORRELATIVE)) {
+      throw new ApiError(400, "INVALID_INPUT", `initialCorrelative debe ser un entero entre 0 y ${MAX_CORRELATIVE}.`);
     }
     const created = await services.companies.createSeries({
       companyId: params.companyId,
-      cpeType: requiredEnum(body, "cpeType", SERIES_CPE_TYPES),
+      cpeType,
       series,
       initialCorrelative: initial as number | undefined,
       description: optionalString(body, "description", 200),

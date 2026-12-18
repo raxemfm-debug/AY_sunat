@@ -131,6 +131,12 @@ Sin `CREDENTIALS_MASTER_KEY` el estado se puede consultar, pero guardar responde
 | PATCH | `/api/companies/:companyId` | Actualizar datos comerciales y de domicilio |
 | GET / POST | `/api/companies/:companyId/series` | Listar / crear series |
 
+`POST /series` recibe `{ cpeType, series, description?, initialCorrelative? }`. La serie tiene 4 letras o números y
+empieza con la letra que exige SUNAT: `F` para facturas (01), `B` para boletas (03), `F` o `B` para notas de crédito y
+débito (07, 08) según el comprobante que modifican, y `T` para guías (09); si no, responde 400. `initialCorrelative` es el
+último número ya emitido (0 a 99 999 999; por defecto 0): el siguiente comprobante recibe ese número + 1. Una serie
+repetida para el mismo tipo responde 409.
+
 En `PATCH`, los campos omitidos no cambian. `tradeName: null` o `""` borra el nombre comercial; `legalName`,
 `ubigeo`, `department`, `province`, `district`, `addressLine` y `establishmentCode` no pueden enviarse vacíos (400).
 

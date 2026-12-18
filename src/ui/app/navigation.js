@@ -163,7 +163,7 @@ export const NAV_SECTIONS = [
         path: "configuracion/series",
         permission: "series:read",
         summary: "Series y correlativos por tipo de comprobante.",
-        planned: ["Alta de series", "Correlativo actual"],
+        planned: [],
       },
       {
         id: "credenciales",

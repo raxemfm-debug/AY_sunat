@@ -88,6 +88,24 @@ describe("API REST persistente (almacenamiento en memoria)", () => {
       expect((await api.request("POST", `/api/companies/${companyId}/series`, { cpeType: "01", series: "F002" })).status).toBe(409);
     });
 
+    it("exige la letra inicial de SUNAT por tipo y un último número de hasta 8 dígitos", async () => {
+      const post = (body: object) => api.request("POST", `/api/companies/${companyId}/series`, body);
+      for (const [cpeType, series] of [["01", "B002"], ["03", "F002"], ["07", "X001"], ["01", "0001"], ["09", "F001"]]) {
+        const rejected = await post({ cpeType, series });
+        expect(rejected.status, `${cpeType} ${series}`).toBe(400);
+        expect(rejected.json.error.message).toMatch(/debe empezar con/);
+      }
+      expect((await post({ cpeType: "07", series: "FC02" })).status).toBe(201);
+      expect((await post({ cpeType: "07", series: "BC02" })).status).toBe(201);
+      expect((await post({ cpeType: "03", series: "b003" })).json.series).toBe("B003");
+
+      expect((await post({ cpeType: "01", series: "F010", initialCorrelative: 100_000_000 })).status).toBe(400);
+      expect((await post({ cpeType: "01", series: "F010", initialCorrelative: -1 })).status).toBe(400);
+      const continued = await post({ cpeType: "01", series: "F010", initialCorrelative: 99_999_999, description: "Migrada" });
+      expect(continued.status).toBe(201);
+      expect(continued.json).toMatchObject({ currentCorrelative: 99_999_999, isActive: true, description: "Migrada" });
+    });
+
     it("borra el nombre comercial con null o vacío y no deja vaciar campos obligatorios", async () => {
       await api.request("PATCH", `/api/companies/${companyId}`, { tradeName: "TEMPORAL" });
       const cleared = await api.request("PATCH", `/api/companies/${companyId}`, { tradeName: "" });
