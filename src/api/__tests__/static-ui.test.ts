@@ -24,13 +24,18 @@ describe("interfaz web estática", () => {
     await writeFile(join(dir, "README.md"), "# interno");
     await writeFile(join(dir, "__tests__", "x.js"), "prueba");
     await writeFile(join(outside, "secreto.js"), "secreto");
-    await symlink(join(outside, "secreto.js"), join(dir, "app", "enlace.js"));
+    // En Windows crear enlaces simbólicos exige modo desarrollador o administrador (EPERM); sin él se omite ese caso.
+    try {
+      await symlink(join(outside, "secreto.js"), join(dir, "app", "enlace.js"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    }
     const services = createApiServices(createPersistence({ allowMemory: true }));
     api = await startApi({ services, ui: createStaticUi({ rootDir: dir }) });
   });
 
   afterAll(async () => {
-    await api.close();
+    await api?.close();
     await rm(dir, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
   });
