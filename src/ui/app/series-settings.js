@@ -118,7 +118,7 @@ export async function renderSeriesSettings(holder, { companyId, canCreate, roleL
   function showSummary(message, errors = {}) {
     const items = Object.entries(errors).map(([name, text]) => h("li", {},
       h("a", { href: `#serie-${name}`, on: { click: (event) => { event.preventDefault(); controls[name]?.focus(); } } }, `${LABELS[name] ?? name}: ${text}`)));
-    summary.replaceChildren(h("strong", {}, message), items.length ? h("ul", {}, items) : null);
+    summary.replaceChildren(h("strong", {}, message), ...(items.length ? [h("ul", {}, items)] : []));
     summary.hidden = false;
     summary.focus();
   }

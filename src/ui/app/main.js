@@ -4,6 +4,7 @@ import { createCompanySelector } from "./company-selector.js";
 import { createCompanyForm } from "./company-settings.js";
 import { renderPrintingSettings } from "./printing-settings.js";
 import { renderSeriesSettings } from "./series-settings.js";
+import { renderCredentialsSettings } from "./credentials-settings.js";
 import { clear, h } from "./dom.js";
 import { canAccess, findNavItem, firstAllowedPath, visibleNavigation } from "./navigation.js";
 import { companyHref, COMPANIES_HREF, LOGIN_HREF, NEW_COMPANY_HREF, parseHash } from "./router.js";
@@ -439,6 +440,19 @@ async function render() {
     return renderSeriesSettings(holder, {
       companyId: company.companyId,
       canCreate: company.permissions.includes("series:create"),
+      roleLabel: company.roleLabel,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
+  }
+  if (found.item.id === "credenciales") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando certificado y usuario SOL…")));
+    main.append(holder);
+    return renderCredentialsSettings(holder, {
+      company,
+      canManage: company.permissions.includes("credentials:manage"),
+      canReadMembers: company.permissions.includes("members:read"),
+      currentUserId: session.user.id,
       roleLabel: company.roleLabel,
       onDirtyChange: setUnsaved,
       isCurrent: () => token === renderToken,

@@ -79,6 +79,17 @@ muestra un aviso. Esto es comodidad visual: la API vuelve a validar cada permiso
   `F002-00001251`. La pantalla muestra ese primer número antes de guardar.
 - Una serie creada no se renombra ni se borra desde AYSunat. Con datos escritos sin guardar se pide confirmación antes de salir.
 
+## Configuración › Certificado y Clave SOL
+
+- Todos los roles con `credentials:read` ven si la empresa puede enviar a SUNAT, el estado del certificado (titular, emisor,
+  vigencia, días para vencer, si figura el RUC, n.º de serie y huella SHA-256), el usuario SOL enmascarado y los últimos
+  20 cambios. Nunca se muestran contraseñas, la Clave SOL ni la clave privada: la API no las devuelve.
+- Titular y administrador (`credentials:manage`) suben o reemplazan el .pfx/.p12 (hasta 64 KB) con su contraseña, registran
+  el usuario secundario SOL (sin el RUC delante; si lo escriben, se quita) y pueden quitar cualquiera de los dos.
+  Reemplazar y quitar piden confirmación.
+- Las contraseñas solo están en los campos del formulario: se envían una vez y se borran, también si la API rechaza el envío.
+- Sin `CREDENTIALS_MASTER_KEY` en el servidor la pantalla explica cómo generarla (`npm run credentials:keygen`) y no ofrece guardar.
+
 ## Seguridad
 
 - El token de sesión se guarda en `sessionStorage` (se borra al cerrar la pestaña). Una respuesta 401 cierra la sesión local.
