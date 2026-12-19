@@ -171,7 +171,7 @@ export const NAV_SECTIONS = [
         path: "configuracion/credenciales",
         permission: "credentials:read",
         summary: "Certificado digital y usuario secundario SOL.",
-        planned: ["Estado y vencimiento del certificado", "Carga y reemplazo (titular y administrador)", "Historial de cambios"],
+        planned: [],
       },
       {
         id: "usuarios",
