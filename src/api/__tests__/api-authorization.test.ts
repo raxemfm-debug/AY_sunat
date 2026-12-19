@@ -279,6 +279,8 @@ for (const backend of backends) {
         expect(JSON.stringify(list.json)).not.toContain("scrypt$");
         const events = await api.request("GET", `${base}/members/events`);
         expect(events.json.data.length).toBeGreaterThanOrEqual(3);
+        expect(events.json.people[user.id]).toEqual({ email: user.email, fullName: expect.any(String) });
+        expect(JSON.stringify(events.json)).not.toContain("scrypt$");
 
         expect((await api.request("DELETE", `${base}/members/${user.id}`)).status).toBe(200);
         expect((await asUser.request("GET", base)).status).toBe(404);

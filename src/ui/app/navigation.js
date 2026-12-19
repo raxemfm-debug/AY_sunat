@@ -179,7 +179,7 @@ export const NAV_SECTIONS = [
         path: "configuracion/usuarios",
         permission: "members:read",
         summary: "Miembros de la empresa y sus roles.",
-        planned: ["Invitar usuarios", "Cambiar o retirar roles"],
+        planned: [],
       },
     ],
   },
