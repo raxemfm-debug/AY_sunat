@@ -25,6 +25,8 @@ npm run api:dev
 | `app/company-settings.js` | Formulario de empresa para registrar o editar, con errores por campo y modo solo lectura |
 | `app/companies.js` | Empresa activa (enlace → última usada → primera por razón social) y búsqueda |
 | `app/company-selector.js` | Selector de empresa: búsqueda por razón social o RUC, teclado y lector de pantalla |
+| `app/emission-form.js` | Reglas de Ventas › Emitir: documento del cliente por comprobante, ítems, exportación, cuotas y cuerpo para la API |
+| `app/emission.js` | Pantalla de emisión con vista previa calculada por la API y confirmación |
 | `app/api.js` | Cliente de la API con la sesión (`Authorization: Bearer`) |
 | `app/dom.js` | Creación de nodos sin `innerHTML` |
 | `annual-close-preview.js` | Componente de vista previa del cierre anual (se integrará en su pantalla) |
@@ -99,6 +101,19 @@ muestra un aviso. Esto es comodidad visual: la API vuelve a validar cada permiso
 - La pantalla solo ofrece cambios que la API acepta: solo un titular da, cambia o quita el rol de titular; nadie sube su
   propio rol; la empresa nunca se queda sin titular. Cambiar rol, quitar y salir piden confirmación.
 - Si la persona baja su propio rol o sale de la empresa, se vuelven a leer sus permisos y se la lleva a una pantalla que sí puede abrir.
+
+## Ventas › Emitir comprobante
+
+Factura (01) y boleta (03). Requiere `cpe:emit` (titular, administrador, facturador).
+
+- Solo ofrece series activas del tipo elegido; si no hay, avisa que se agregan en Configuración › Series.
+- Cliente: la factura exige RUC (con dígito verificador); la boleta admite DNI, RUC, carné, pasaporte o clientes varios (hasta S/ 700, regla del motor).
+- Ítems gravados, exonerados, inafectos, gratuitos (valor referencial, sin cobro) y exportación (solo factura; todas las líneas 40, cliente no domiciliado, tipo 0200/0201/0208 y país del servicio).
+- Soles o dólares con tipo de cambio; coma o punto decimal.
+- Contado o crédito (factura) con cuotas que deben vencer después de la emisión y sumar el total; «Repartir el total» las genera mensuales.
+- La vista previa (`POST /cpe/preview`) se recalcula al escribir, con el mismo motor que la emisión; sus errores de negocio se muestran tal cual. «Emitir» solo se habilita cuando la vista previa corresponde a lo escrito.
+- Al confirmar: si el servidor envía a SUNAT y el rol puede, se emite y se encola el envío; si no, queda firmado sin enviar. Luego se abren PDF A4, ticket y XML.
+- Notas de crédito: se emitirán desde Comprobantes, eligiendo el documento original.
 
 ## Seguridad
 

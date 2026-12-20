@@ -34,8 +34,8 @@ export const NAV_SECTIONS = [
         label: "Emitir comprobante",
         path: "ventas/emitir",
         permission: "cpe:emit",
-        summary: "Factura, boleta o nota de crédito.",
-        planned: ["Datos del cliente y tipo de operación", "Detalle con gravadas, exoneradas, inafectas, gratuitas y exportación", "Contado o crédito con cuotas", "Vista previa antes de emitir"],
+        summary: "Factura o boleta, con vista previa antes de emitir.",
+        planned: [],
       },
       {
         id: "comprobantes",

@@ -96,6 +96,17 @@ export interface EmitCpeOptions {
   };
 }
 
+/** Resultado de la vista previa: lo que se emitiría, sin número reservado ni efectos. */
+export interface CpePreviewResult {
+  /** Número que tocaría ahora (provisional). */
+  nextFullNumber: string;
+  issueDate: string;
+  currency: CurrencyCode;
+  items: CpeDocumentCalculationResult["items"];
+  totals: CpeDocumentCalculationResult["totals"];
+  creditTerms: import("../../core/tax-engine/credit-terms.js").CreditTerms | null;
+}
+
 export interface EmitCpeResult {
   cpeId: string;
   fullNumber: string;

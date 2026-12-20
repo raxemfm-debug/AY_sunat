@@ -224,6 +224,27 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
     sendJson(response, 201, { ...toEmitResponse(result, files), job });
   });
 
+  /** Qué permite este servidor al emitir: si envía a SUNAT, a qué ambiente y si tu rol puede enviar. */
+  router.on("GET", "/api/companies/:companyId/cpe/emission-options", async ({ response, params, user }) => {
+    const { role } = await requireCompanyAccess(services, user, params.companyId, "cpe:emit");
+    const settings = services.emissionSettings;
+    sendJson(response, 200, {
+      sunatSendEnabled: settings.sunatSendEnabled,
+      sunatEnvironment: settings.sunatEnvironment,
+      canSendToSunat: settings.sunatSendEnabled && roleHasPermission(role, "cpe:send_sunat"),
+    });
+  });
+
+  /**
+   * Vista previa: valida y calcula igual que la emisión, sin reservar número, guardar, firmar ni enviar.
+   * Mismo cuerpo que POST /cpe (se ignora options).
+   */
+  router.on("POST", "/api/companies/:companyId/cpe/preview", async ({ request, response, params, user }) => {
+    const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:emit");
+    const body = await readJson(request, LARGE_MAX_BODY_BYTES);
+    sendJson(response, 200, await services.emission.previewDocument(parseEmitRequest(company.id, body)));
+  });
+
   /** Encola el envío (o reenvío) a SUNAT de un comprobante firmado. Responde 202 con el trabajo. */
   router.on("POST", "/api/companies/:companyId/cpe/:cpeId/send", async ({ response, params, user }) => {
     const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:send_sunat");

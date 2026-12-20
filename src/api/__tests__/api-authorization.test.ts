@@ -193,6 +193,8 @@ for (const backend of backends) {
           ["PATCH", base, { tradeName: "INTRUSO" }],
           ["GET", `${base}/cpe`, undefined],
           ["POST", `${base}/cpe`, invoiceBody()],
+          ["POST", `${base}/cpe/preview`, invoiceBody()],
+          ["GET", `${base}/cpe/emission-options`, undefined],
           ["POST", `${base}/purchases`, purchaseBody()],
           ["GET", `${base}/trial-balance?period=2026-03`, undefined],
           ["GET", `${base}/members`, undefined],
@@ -230,6 +232,8 @@ for (const backend of backends) {
 
       it("Facturador emite comprobantes pero no ve compras ni contabilidad", async () => {
         const billing = api.as(await member("BILLING"));
+        expect((await billing.request("POST", `${base}/cpe/preview`, invoiceBody())).status).toBe(200);
+        expect((await billing.request("GET", `${base}/cpe/emission-options`)).status).toBe(200);
         expect((await billing.request("POST", `${base}/cpe`, invoiceBody())).status).toBe(201);
         expect((await billing.request("GET", `${base}/cpe`)).json.data).toHaveLength(1);
         expect((await billing.request("GET", `${base}/purchases?period=2026-03`)).status).toBe(403);
