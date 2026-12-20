@@ -75,7 +75,7 @@ por correo sigue funcionando igual.
 | Método y ruta | Permiso |
 | --- | --- |
 | `GET /api/companies/:companyId/members` | `members:read` |
-| `GET /api/companies/:companyId/members/events` | `members:read` (historial de altas, cambios y bajas) |
+| `GET /api/companies/:companyId/members/events` | `members:read` (historial de altas, cambios y bajas; `people` trae nombre y correo de cada persona citada, aunque ya no sea miembro) |
 | `POST /api/companies/:companyId/members` | `members:manage` · `{ email, role }`; el usuario debe tener cuenta |
 | `PATCH /api/companies/:companyId/members/:userId` | `members:manage` · `{ role }` |
 | `DELETE /api/companies/:companyId/members/:userId` | `members:manage`, o cualquier miembro para retirarse a sí mismo |

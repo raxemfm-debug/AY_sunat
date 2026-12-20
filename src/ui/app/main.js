@@ -5,6 +5,7 @@ import { createCompanyForm } from "./company-settings.js";
 import { renderPrintingSettings } from "./printing-settings.js";
 import { renderSeriesSettings } from "./series-settings.js";
 import { renderCredentialsSettings } from "./credentials-settings.js";
+import { renderMembersSettings } from "./members-settings.js";
 import { clear, h } from "./dom.js";
 import { canAccess, findNavItem, firstAllowedPath, visibleNavigation } from "./navigation.js";
 import { companyHref, COMPANIES_HREF, LOGIN_HREF, NEW_COMPANY_HREF, parseHash } from "./router.js";
@@ -456,6 +457,29 @@ async function render() {
       roleLabel: company.roleLabel,
       onDirtyChange: setUnsaved,
       isCurrent: () => token === renderToken,
+    });
+  }
+  if (found.item.id === "usuarios") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando usuarios…")));
+    main.append(holder);
+    return renderMembersSettings(holder, {
+      company,
+      canManage: company.permissions.includes("members:manage"),
+      currentUserId: session.user.id,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+      // Cambió el propio rol o la persona salió de la empresa: se vuelven a leer sus permisos.
+      onSessionChange: async (text, { left = false } = {}) => {
+        setUnsaved(false);
+        session = (await loadSession()) ?? session;
+        notice = { kind: "info", text };
+        if (left) return go(COMPANIES_HREF, { replace: true });
+        const updated = session.companies.find((candidate) => candidate.companyId === company.companyId);
+        if (updated && !updated.permissions.includes("members:read")) {
+          return go(companyHref(updated.companyId, firstAllowedPath(updated.permissions) ?? "inicio"), { replace: true });
+        }
+        render();
+      },
     });
   }
   renderPlaceholder(main, found.item);

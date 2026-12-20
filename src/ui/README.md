@@ -90,6 +90,16 @@ muestra un aviso. Esto es comodidad visual: la API vuelve a validar cada permiso
 - Las contraseñas solo están en los campos del formulario: se envían una vez y se borran, también si la API rechaza el envío.
 - Sin `CREDENTIALS_MASTER_KEY` en el servidor la pantalla explica cómo generarla (`npm run credentials:keygen`) y no ofrece guardar.
 
+## Configuración › Usuarios
+
+- La ven titular y administrador (`members:read`). Muestra cada persona con su rol, desde cuándo está y si su cuenta
+  está desactivada, y un historial de los últimos 30 cambios con nombres, aunque la persona ya no sea miembro.
+- Agregar: por correo, a una persona que ya tiene cuenta en AYSunat (`npm run user:create` o registro libre en desarrollo).
+  Si no existe, la pantalla lo explica junto al campo.
+- La pantalla solo ofrece cambios que la API acepta: solo un titular da, cambia o quita el rol de titular; nadie sube su
+  propio rol; la empresa nunca se queda sin titular. Cambiar rol, quitar y salir piden confirmación.
+- Si la persona baja su propio rol o sale de la empresa, se vuelven a leer sus permisos y se la lleva a una pantalla que sí puede abrir.
+
 ## Seguridad
 
 - El token de sesión se guarda en `sessionStorage` (se borra al cerrar la pestaña). Una respuesta 401 cierra la sesión local.

@@ -28,7 +28,20 @@ export function registerMemberRoutes(router: Router, services: ApiServices): voi
 
   router.on("GET", "/api/companies/:companyId/members/events", async ({ response, params, user }) => {
     await requireCompanyAccess(services, user, params.companyId, "members:read");
-    sendJson(response, 200, { data: await services.access.listMembershipHistory(currentUser(user).id, params.companyId) });
+    const events = await services.access.listMembershipHistory(currentUser(user).id, params.companyId);
+    // Nombre y correo de quienes aparecen en el historial, aunque ya no sean miembros,
+    // para que la auditoría siga legible. Solo personas que pasaron por esta empresa.
+    const ids = new Set<string>();
+    for (const event of events) {
+      ids.add(event.userId);
+      if (event.actorUserId) ids.add(event.actorUserId);
+    }
+    const people: Record<string, { email: string; fullName: string }> = {};
+    for (const id of ids) {
+      const person = await services.access.getUser(id);
+      if (person) people[id] = { email: person.email, fullName: person.fullName };
+    }
+    sendJson(response, 200, { data: events, people });
   });
 
   /** Agrega a una empresa a un usuario que ya tiene cuenta, identificado por su correo. */
