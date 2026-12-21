@@ -4,7 +4,7 @@
  * La API vuelve a validar cada permiso: ocultar un enlace no reemplaza esa validación.
  */
 
-/** @typedef {{ id: string, label: string, path: string, permission?: string, anyPermission?: string[], summary: string, planned: string[] }} NavItem */
+/** @typedef {{ id: string, label: string, path: string, permission?: string, anyPermission?: string[], summary: string, planned: string[], subpaths?: boolean }} NavItem */
 /** @typedef {{ id: string, label: string, items: NavItem[] }} NavSection */
 
 export const DEFAULT_PATH = "inicio";
@@ -42,8 +42,9 @@ export const NAV_SECTIONS = [
         label: "Comprobantes",
         path: "ventas/comprobantes",
         permission: "cpe:read",
-        summary: "Comprobantes emitidos y su estado ante SUNAT.",
-        planned: ["Búsqueda por fecha, serie, cliente y estado", "Descarga de PDF, ticket, XML y CDR", "Notas de crédito desde un comprobante"],
+        summary: "Comprobantes emitidos, su estado ante SUNAT, sus archivos y sus notas de crédito.",
+        subpaths: true,
+        planned: [],
       },
       {
         id: "envios",
@@ -205,7 +206,12 @@ export function visibleNavigation(permissions) {
 export function findNavItem(path) {
   for (const section of NAV_SECTIONS) {
     const item = section.items.find((candidate) => candidate.path === path);
-    if (item) return { section, item };
+    if (item) return { section, item, rest: "" };
+  }
+  // Pantallas con subrutas propias (p. ej. el detalle de un comprobante).
+  for (const section of NAV_SECTIONS) {
+    const item = section.items.find((candidate) => candidate.subpaths && path.startsWith(`${candidate.path}/`));
+    if (item) return { section, item, rest: path.slice(item.path.length + 1) };
   }
   return null;
 }

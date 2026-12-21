@@ -214,6 +214,8 @@ export interface CpeQueryFilter {
   startDate?: string;
   endDate?: string;
   clientDocNumber?: string;
+  /** Número completo exacto, p. ej. F001-00000025. */
+  fullNumber?: string;
   limit?: number;
   offset?: number;
 }

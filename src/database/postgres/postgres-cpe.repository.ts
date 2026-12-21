@@ -314,6 +314,7 @@ export class PostgresCpeRepository implements ICpeRepository {
     if (filter?.series) add('series = ?', filter.series.toUpperCase());
     if (filter?.status) add('status = ?', filter.status);
     if (filter?.clientDocNumber) add('client_doc_number = ?', filter.clientDocNumber);
+    if (filter?.fullNumber) add('full_number = ?', filter.fullNumber.toUpperCase());
     if (filter?.startDate) add('issue_date >= ?::date', filter.startDate);
     if (filter?.endDate) add('issue_date <= ?::date', filter.endDate);
 

@@ -113,7 +113,25 @@ Factura (01) y boleta (03). Requiere `cpe:emit` (titular, administrador, factura
 - Contado o crédito (factura) con cuotas que deben vencer después de la emisión y sumar el total; «Repartir el total» las genera mensuales.
 - La vista previa (`POST /cpe/preview`) se recalcula al escribir, con el mismo motor que la emisión; sus errores de negocio se muestran tal cual. «Emitir» solo se habilita cuando la vista previa corresponde a lo escrito.
 - Al confirmar: si el servidor envía a SUNAT y el rol puede, se emite y se encola el envío; si no, queda firmado sin enviar. Luego se abren PDF A4, ticket y XML.
-- Notas de crédito: se emitirán desde Comprobantes, eligiendo el documento original.
+- Notas de crédito: se emiten desde Ventas › Comprobantes, abriendo el comprobante original.
+
+## Ventas › Comprobantes
+
+Requiere `cpe:read` (todos los roles). Rutas: `ventas/comprobantes`, `ventas/comprobantes/<id>` y `ventas/comprobantes/<id>/nota-credito`.
+
+- Lista con filtros por mes (o todos los meses), tipo, estado y número o documento del cliente. Un número
+  (`F001-25`) se busca en todos los meses. Pagina de 25 en 25 («Cargar más»). Los filtros se conservan al volver del detalle.
+- Detalle: datos, estado SUNAT, líneas, totales, cuotas, código hash y las notas de crédito emitidas con lo acreditado
+  y el saldo. Descargas: PDF A4 y ticket (se abren en otra pestaña), XML firmado, ZIP y, cuando SUNAT respondió, la CDR.
+- Nota de crédito (`cpe:emit`): solo de facturas y boletas firmadas, enviadas o aceptadas; no de rechazadas ni dadas de
+  baja. Motivos 01 anulación, 02 error en el RUC (solo factura), 06 devolución total, 07 devolución por ítem y 09
+  disminución en el valor. Con saldo ya acreditado solo quedan 07 y 09.
+  - 01, 02 y 06 repiten todas las líneas con sus importes (incluido el descuento global).
+  - 07: se marcan las líneas y la cantidad devuelta (hasta lo vendido); el descuento de la línea se prorratea.
+  - 09: se marcan las líneas y la rebaja sin IGV (hasta el valor de la línea); el IGV se recalcula. No aplica a gratuitas.
+  - La serie debe empezar con la letra del original (`FC01` para facturas, `BC01` para boletas).
+  - Misma vista previa que la emisión: muestra el número, los importes y el saldo que quedará. La API rechaza (422)
+    una nota que supere el saldo, cambie el cliente o la moneda, o tenga fecha anterior al original.
 
 ## Seguridad
 

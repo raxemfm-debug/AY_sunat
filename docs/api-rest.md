@@ -149,8 +149,9 @@ sin él SUNAT rechaza facturas y notas de crédito (error 3030).
 | Método | Ruta | Descripción |
 | --- | --- | --- |
 | POST | `/api/companies/:companyId/cpe` | Emitir: cálculo, UBL 2.1, firma, ZIP, guardado |
-| GET | `/api/companies/:companyId/cpe?cpeType&series&status&startDate&endDate&clientDocNumber&limit&offset` | Listar (máx. 200 por página) |
-| GET | `/api/companies/:companyId/cpe/:cpeId` | Detalle con ítems |
+| GET | `/api/companies/:companyId/cpe?cpeType&series&status&startDate&endDate&clientDocNumber&fullNumber&limit&offset` | Listar (máx. 200 por página). Responde `{ data, limit, offset, hasMore }`. `fullNumber` (`F001-25` o `F001-00000025`) busca un número exacto |
+| GET | `/api/companies/:companyId/cpe/:cpeId` | Detalle con ítems y, en facturas y boletas, `creditNotes` (notas que lo modifican, con `counts: false` si fueron rechazadas o dadas de baja) |
+| GET | `/api/companies/:companyId/cpe/:cpeId/credit-note-source` | Datos para emitir una nota de crédito (`cpe:emit`): cliente, moneda, líneas listas para reenviar, `creditedTotal`, `remainingTotal`, `seriesPrefix` y `blockers` |
 | GET | `/api/companies/:companyId/cpe/emission-options` | Si el servidor envía a SUNAT, a qué ambiente y si tu rol puede enviar (`cpe:emit`) |
 | POST | `/api/companies/:companyId/cpe/preview` | Vista previa: mismo cuerpo que emitir; valida y calcula sin reservar número, guardar, firmar ni enviar (`cpe:emit`). Devuelve `nextFullNumber`, `items`, `totals` y `creditTerms`. El número es indicativo: si otra emisión ocurre antes, se asigna el siguiente |
 
@@ -170,6 +171,17 @@ POST /api/companies/{id}/cpe
 
 Sin `issueDate`/`issueTime` se usa la fecha y hora de Lima. `returnFiles` admite `xml`, `zip`, `pdf`, `ticket`, `cdr`
 (binarios en Base64). La nota de crédito (07) exige `creditNoteInfo`.
+
+**Controles de la nota de crédito** (al emitir y en la vista previa; `422` con código propio):
+
+- El comprobante modificado debe existir en la empresa, ser factura o boleta y estar firmado, enviado o aceptado
+  (no rechazado, de baja ni sin firmar). La serie de la nota empieza con su letra (`F…` o `B…`).
+- Mismo cliente (tipo y número de documento) y moneda; fecha no anterior al original.
+- La suma de las notas que cuentan (todas menos rechazadas y de baja) no supera el total del original.
+- Las notas de un mismo comprobante se emiten de una en una **dentro de cada proceso** de la API. Con varias
+  instancias detrás de un balanceador, dos notas simultáneas del mismo comprobante aún podrían pasar el control a la vez.
+- Estos controles están en la API; el orquestador (`CpeEmissionOrchestrator`) usado directamente, como en
+  `npm run sunat:beta`, no los aplica.
 
 Una factura (01) con `"paymentMethod": "CREDITO"` exige `installments`: de 1 a 60 cuotas
 `{ "amount": "118.00", "dueDate": "2027-01-07" }`, con vencimientos posteriores a la emisión y que sumen el total

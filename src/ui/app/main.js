@@ -5,6 +5,7 @@ import { createCompanyForm } from "./company-settings.js";
 import { renderPrintingSettings } from "./printing-settings.js";
 import { renderSeriesSettings } from "./series-settings.js";
 import { renderEmission } from "./emission.js";
+import { renderDocuments } from "./documents.js";
 import { renderCredentialsSettings } from "./credentials-settings.js";
 import { renderMembersSettings } from "./members-settings.js";
 import { clear, h } from "./dom.js";
@@ -408,7 +409,7 @@ async function render() {
   }
 
   const found = findNavItem(route.path);
-  const main = renderShell(company, route.path);
+  const main = renderShell(company, found?.item.path ?? route.path);
   const banner = noticeBanner();
   if (banner) main.append(banner);
 
@@ -432,6 +433,16 @@ async function render() {
       companyId: company.companyId,
       canEdit: company.permissions.includes("company:update"),
       roleLabel: company.roleLabel,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
+  }
+  if (found.item.id === "comprobantes") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, found.rest ? "Cargando el comprobante…" : "Cargando comprobantes…")));
+    main.append(holder);
+    return renderDocuments(holder, {
+      company,
+      rest: found.rest,
       onDirtyChange: setUnsaved,
       isCurrent: () => token === renderToken,
     });

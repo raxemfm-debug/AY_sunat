@@ -11,6 +11,7 @@ import { SunatBatchError, type BatchErrorCode } from "../../modules/sunat-batch/
 import { SunatQueueError, type QueueErrorCode } from "../../modules/sunat-queue/sunat-queue.service.js";
 import { SunatContextError, type SunatContextErrorCode } from "../../modules/sunat-queue/types.js";
 import { BrandingValidationError } from "../../modules/branding/branding-input.js";
+import { CreditNoteRuleError } from "../../modules/cpe/credit-note-source.js";
 
 const BATCH_STATUS: Record<BatchErrorCode, number> = {
   NOTHING_TO_SUMMARIZE: 422,
@@ -272,6 +273,7 @@ export function toApiError(error: unknown): ApiError | undefined {
   if (error instanceof AnnualCloseApplicationError) return new ApiError(error.statusCode, error.code, error.message);
   if (error instanceof DuplicatePurchaseError) return new ApiError(409, "DUPLICATE_PURCHASE", error.message);
   if (error instanceof ConcurrentPeriodChangeError) return new ApiError(409, "CONCURRENT_CHANGE", error.message);
+  if (error instanceof CreditNoteRuleError) return new ApiError(422, error.code, error.message);
   if (error instanceof CpeValidationError) return new ApiError(422, "CPE_VALIDATION_FAILED", error.message);
   if (error instanceof AccessDeniedError) return new ApiError(403, "FORBIDDEN", error.message);
   if (error instanceof MembershipRuleError) return new ApiError(MEMBERSHIP_STATUS[error.code], error.code, error.message);
