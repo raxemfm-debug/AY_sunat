@@ -4,6 +4,7 @@ import { createCompanySelector } from "./company-selector.js";
 import { createCompanyForm } from "./company-settings.js";
 import { renderPrintingSettings } from "./printing-settings.js";
 import { renderSeriesSettings } from "./series-settings.js";
+import { renderEmission } from "./emission.js";
 import { renderCredentialsSettings } from "./credentials-settings.js";
 import { renderMembersSettings } from "./members-settings.js";
 import { clear, h } from "./dom.js";
@@ -431,6 +432,15 @@ async function render() {
       companyId: company.companyId,
       canEdit: company.permissions.includes("company:update"),
       roleLabel: company.roleLabel,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
+  }
+  if (found.item.id === "emitir") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando series y opciones de emisión…")));
+    main.append(holder);
+    return renderEmission(holder, {
+      company,
       onDirtyChange: setUnsaved,
       isCurrent: () => token === renderToken,
     });

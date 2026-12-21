@@ -248,3 +248,55 @@ details.card.help-details > summary { list-style-position: inside; }
   .member-row { grid-template-columns: 1fr; }
   .member-actions { justify-content: flex-start; }
 }
+
+/* Ventas › Emitir comprobante */
+.emission-page [hidden] { display: none !important; }
+.settings-page.emission-page { max-width: none; }
+.emission-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 410px); gap: 16px; align-items: start; }
+.emission-side { position: sticky; top: calc(var(--topbar) + 16px); }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 16px; }
+.segment { font: inherit; font-weight: 600; padding: 8px 16px; border: 0; background: var(--surface); color: var(--text); cursor: pointer; }
+.segment + .segment { border-left: 1px solid var(--border); }
+.segment.selected { background: var(--primary); color: #fff; }
+.check-inline { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; margin: 0 16px 12px 0; cursor: pointer; }
+.check-inline input { width: 18px; height: 18px; accent-color: var(--primary); }
+.radio-row { display: flex; flex-wrap: wrap; }
+.item-list { display: grid; gap: 12px; }
+.item-row { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin: 0; min-width: 0; }
+.item-row legend { font-weight: 700; font-size: .88rem; color: var(--muted); padding: 0 6px; }
+.item-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; }
+.item-grid .item-description { grid-column: 1 / -1; }
+.item-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.installment-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px 14px; align-items: end; margin-top: 10px; }
+.installment-n { font-weight: 700; padding-bottom: 10px; }
+.split-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.split-row label { font-weight: 600; }
+.narrow { width: 72px; font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.upper { text-transform: uppercase; }
+.preview-head { display: grid; grid-template-columns: auto 1fr; gap: 16px; margin-bottom: 4px; }
+.preview-head p { margin: 0; font-weight: 600; }
+.preview-number { font-size: 1.15rem; }
+.preview-card .data-table th, .preview-card .data-table td { padding: 8px 10px; }
+.preview-card .data-table td:nth-child(3) { white-space: nowrap; min-width: 0; }
+.preview-card .data-table td:first-child { white-space: normal; min-width: 110px; }
+.cell-sub { display: block; font-size: .8rem; color: var(--muted); }
+.data-table .num { text-align: right; }
+.totals { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 14px 0 8px; }
+.totals dt { color: var(--muted); }
+.totals dd { margin: 0; text-align: right; }
+.totals .grand { font-weight: 750; font-size: 1.05rem; color: var(--text); padding-top: 6px; border-top: 1px solid var(--border); }
+.plain { list-style: none; padding: 0; margin: 8px 0; }
+.plain li + li { margin-top: 4px; }
+.break { overflow-wrap: anywhere; }
+.result-card { max-width: 720px; }
+@media (max-width: 1200px) {
+  .emission-layout { grid-template-columns: minmax(0, 1fr); }
+  .emission-side { position: static; }
+}
+@media (max-width: 640px) {
+  .item-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .installment-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .installment-n { grid-column: 1 / -1; padding-bottom: 0; }
+  .segmented { display: flex; }
+  .segment { flex: 1; }
+}

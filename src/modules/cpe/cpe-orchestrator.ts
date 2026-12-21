@@ -26,6 +26,7 @@ import { classifySunatCode } from "../sunat-queue/retry-policy.js";
 import { validateUblXmlAgainstXsd } from "../ubl/xsd-validator.js";
 import {
   CpeLifecycleStatus,
+  CpePreviewResult,
   EmitCpeOptions,
   EmitCpeRequest,
   EmitCpeResult,
@@ -189,30 +190,7 @@ export class CpeEmissionOrchestrator {
     const issueTime = request.issueTime || limaNow.time;
 
     // 3. Preparar payload normativo para el motor de cálculo
-    const cpeInput: CpeDocumentInput = {
-      company: {
-        ruc: companyData.ruc,
-        legalName: companyData.legalName,
-        tradeName: companyData.tradeName,
-        taxRegime: companyData.taxRegime,
-        address: companyData.address,
-      },
-      client: request.client,
-      cpeType: request.cpeType,
-      series: request.series,
-      correlative,
-      issueDate,
-      issueTime,
-      currency: request.currency || "PEN",
-      exchangeRate: request.exchangeRate,
-      paymentMethod: request.paymentMethod,
-      installments: request.installments,
-      globalDiscountAmount: request.globalDiscountAmount,
-      items: request.items,
-      creditNoteInfo: request.creditNoteInfo,
-      operationType: request.operationType,
-      serviceUseCountry: request.serviceUseCountry,
-    };
+    const cpeInput = this.buildInput(request, companyData, correlative, issueDate, issueTime);
 
     // 4. Ejecución del cálculo tributario determinista con validaciones
     const calculation = calculateCpe(cpeInput);
@@ -472,6 +450,69 @@ export class CpeEmissionOrchestrator {
     options?: EmitCpeOptions,
   ): Promise<EmitCpeResult> {
     return this.emitDocument({ ...request, cpeType: "07" }, options);
+  }
+
+  /**
+   * Vista previa sin efectos: valida y calcula como la emisión, pero no consume correlativo, no guarda,
+   * no firma ni envía. El número que devuelve es el que tocaría ahora; puede cambiar si alguien emite antes.
+   */
+  public async previewDocument(request: EmitCpeRequest): Promise<CpePreviewResult> {
+    const companyData = await this.resolveCompany(request.companyId);
+    const regimeConfig = getTaxRegimeConfig(companyData.taxRegime);
+    if (!regimeConfig.allowedCpeTypes.includes(request.cpeType)) {
+      throw new Error(`El régimen ${regimeConfig.name} no permite emitir comprobantes tipo ${request.cpeType}.`);
+    }
+    const series = await this.companyRepo.getSeries(companyData.id, request.cpeType, request.series);
+    if (!series || !series.isActive) {
+      throw new Error(`La serie ${request.series} no está registrada para este tipo de comprobante. Agrégala en Configuración › Series.`);
+    }
+    const correlative = series.currentCorrelative + 1;
+    const limaNow = limaDateTime(new Date());
+    const issueDate = request.issueDate || limaNow.date;
+    const issueTime = request.issueTime || limaNow.time;
+    const cpeInput = this.buildInput(request, companyData, correlative, issueDate, issueTime);
+    const calculation = calculateCpe(cpeInput);
+    return {
+      nextFullNumber: `${request.series}-${String(correlative).padStart(8, "0")}`,
+      issueDate,
+      currency: cpeInput.currency,
+      items: calculation.items,
+      totals: calculation.totals,
+      creditTerms: buildCreditTerms(cpeInput, calculation.totals.totalPagar) ?? null,
+    };
+  }
+
+  private buildInput(
+    request: EmitCpeRequest,
+    companyData: Awaited<ReturnType<CpeEmissionOrchestrator["resolveCompany"]>>,
+    correlative: number,
+    issueDate: string,
+    issueTime: string,
+  ): CpeDocumentInput {
+    return {
+      company: {
+        ruc: companyData.ruc,
+        legalName: companyData.legalName,
+        tradeName: companyData.tradeName,
+        taxRegime: companyData.taxRegime,
+        address: companyData.address,
+      },
+      client: request.client,
+      cpeType: request.cpeType,
+      series: request.series,
+      correlative,
+      issueDate,
+      issueTime,
+      currency: request.currency || "PEN",
+      exchangeRate: request.exchangeRate,
+      paymentMethod: request.paymentMethod,
+      installments: request.installments,
+      globalDiscountAmount: request.globalDiscountAmount,
+      items: request.items,
+      creditNoteInfo: request.creditNoteInfo,
+      operationType: request.operationType,
+      serviceUseCountry: request.serviceUseCountry,
+    };
   }
 
   private async resolveCompany(companyId: string) {

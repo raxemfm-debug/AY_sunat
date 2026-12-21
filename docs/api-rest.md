@@ -151,6 +151,8 @@ sin él SUNAT rechaza facturas y notas de crédito (error 3030).
 | POST | `/api/companies/:companyId/cpe` | Emitir: cálculo, UBL 2.1, firma, ZIP, guardado |
 | GET | `/api/companies/:companyId/cpe?cpeType&series&status&startDate&endDate&clientDocNumber&limit&offset` | Listar (máx. 200 por página) |
 | GET | `/api/companies/:companyId/cpe/:cpeId` | Detalle con ítems |
+| GET | `/api/companies/:companyId/cpe/emission-options` | Si el servidor envía a SUNAT, a qué ambiente y si tu rol puede enviar (`cpe:emit`) |
+| POST | `/api/companies/:companyId/cpe/preview` | Vista previa: mismo cuerpo que emitir; valida y calcula sin reservar número, guardar, firmar ni enviar (`cpe:emit`). Devuelve `nextFullNumber`, `items`, `totals` y `creditTerms`. El número es indicativo: si otra emisión ocurre antes, se asigna el siguiente |
 
 ```json
 POST /api/companies/{id}/cpe
