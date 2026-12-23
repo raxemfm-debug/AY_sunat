@@ -176,6 +176,7 @@ export class CpeRepository implements ICpeRepository {
       if (filter?.series && doc.series !== filter.series.toUpperCase()) continue;
       if (filter?.status && doc.status !== filter.status) continue;
       if (filter?.clientDocNumber && doc.clientDocNumber !== filter.clientDocNumber) continue;
+      if (filter?.fullNumber && doc.fullNumber !== filter.fullNumber.toUpperCase()) continue;
       if (filter?.startDate && doc.issueDate < filter.startDate) continue;
       if (filter?.endDate && doc.issueDate > filter.endDate) continue;
 

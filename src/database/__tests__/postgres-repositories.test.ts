@@ -134,6 +134,10 @@ describe.skipIf(!adminUrl)('Persistencia PostgreSQL real', () => {
       expect((await persistence.cpe.listByCompany(companyId, { startDate: '2026-04-01' })).map((d) => d.fullNumber)).toEqual([
         'F001-00000002',
       ]);
+      expect((await persistence.cpe.listByCompany(companyId, { fullNumber: 'F001-00000002' })).map((d) => d.fullNumber)).toEqual([
+        'F001-00000002',
+      ]);
+      expect(await persistence.cpe.listByCompany(companyId, { fullNumber: 'F001-00000099' })).toEqual([]);
       await expect(persistence.cpe.updateStatus('00000000-0000-0000-0000-000000000000', { status: 'RECHAZADO' }))
         .rejects.toThrow(/no encontrado/);
     });

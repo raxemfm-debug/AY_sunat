@@ -8,7 +8,8 @@
  */
 
 const COMPANY_ID = /^[A-Za-z0-9._-]{1,128}$/;
-const PATH_SEGMENT = /^[a-z0-9-]{1,40}$/;
+// Minúsculas, dígitos, guion y guion bajo (los IDs de comprobante en memoria usan "_").
+const PATH_SEGMENT = /^[a-z0-9_-]{1,64}$/;
 
 /** @typedef {{ name: "login" } | { name: "companies" } | { name: "new-company" } | { name: "company", companyId: string, path: string } | { name: "unknown" }} Route */
 

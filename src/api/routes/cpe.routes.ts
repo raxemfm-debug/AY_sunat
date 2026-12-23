@@ -27,6 +27,7 @@ import {
 import type { Router } from "../http/router.js";
 import { requireCompanyAccess } from "../http/access.js";
 import { roleHasPermission } from "../../modules/auth/permissions.js";
+import { assertCreditNoteAllowed, buildCreditNoteSource, findCreditNotesFor } from "../../modules/cpe/credit-note-source.js";
 
 const CPE_TYPES = ["01", "03", "07"] as const;
 const IDENTITY_DOC_TYPES = ["0", "1", "4", "6", "7"] as const satisfies readonly IdentityDocTypeCode[];
@@ -174,6 +175,41 @@ function toEmitResponse(result: EmitCpeResult, files: Set<FileKind>) {
   return payload;
 }
 
+/** "f1-25" o "F001-25" → "F001-00000025" (búsqueda por número). */
+export function normalizeFullNumber(value: string): string {
+  const match = /^\s*([A-Za-z0-9]{4})\s*-\s*(\d{1,8})\s*$/.exec(value);
+  if (!match) throw new ApiError(400, "INVALID_INPUT", "fullNumber debe tener la forma SERIE-NÚMERO, p. ej. F001-25.");
+  return `${match[1].toUpperCase()}-${match[2].padStart(8, "0")}`;
+}
+
+/** Nota de crédito: se calcula como la vista previa y se contrasta con el comprobante que modifica. */
+async function guardCreditNote(services: ApiServices, request: EmitCpeRequest): Promise<void> {
+  if (request.cpeType !== "07") return;
+  const preview = await services.emission.previewDocument(request);
+  await assertCreditNoteAllowed(services.cpe, request, preview.totals.totalPagar);
+}
+
+/**
+ * Las notas de crédito de un mismo comprobante se emiten de una en una dentro de este proceso,
+ * para que dos solicitudes simultáneas no pasen juntas el control de saldo.
+ * Con varias instancias de la API detrás de un balanceador esto no basta (ver docs/api-rest.md).
+ */
+const creditNoteLocks = new Map<string, Promise<unknown>>();
+async function serializeCreditNote<T>(request: EmitCpeRequest, work: () => Promise<T>): Promise<T> {
+  const info = request.creditNoteInfo;
+  if (request.cpeType !== "07" || !info) return work();
+  const key = `${request.companyId}|${info.modifiedDocType}|${info.modifiedDocSeries.toUpperCase()}|${Number(info.modifiedDocCorrelative)}`;
+  const previous = creditNoteLocks.get(key) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  creditNoteLocks.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (creditNoteLocks.get(key) === tail) creditNoteLocks.delete(key);
+  }
+}
+
 export function registerCpeRoutes(router: Router, services: ApiServices): void {
   router.on("POST", "/api/companies/:companyId/cpe", async ({ request, response, params, user }) => {
     const { company, role } = await requireCompanyAccess(services, user, params.companyId, "cpe:emit");
@@ -206,16 +242,19 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
       throw new ApiError(422, "SOL_CREDENTIALS_MISSING", "La empresa no tiene credenciales SOL configuradas para producción.");
     }
 
-    const result = await services.emission.emitDocument(emitRequest, {
-      sendToSunat,
-      validateXsd: options ? optionalBoolean(options, "validateXsd") ?? false : false,
-      generatePdf: files.has("pdf"),
-      generateTicket: files.has("ticket"),
-      sunatEnvironment: settings.sunatEnvironment,
-      certificateData: certificate,
-      solCredentials: solCredentials ?? undefined,
-      customFetchFn: settings.sunatFetch,
-      branding: files.has("pdf") || files.has("ticket") ? await services.branding.forPrinting(company.id) : undefined,
+    const result = await serializeCreditNote(emitRequest, async () => {
+      await guardCreditNote(services, emitRequest);
+      return services.emission.emitDocument(emitRequest, {
+        sendToSunat,
+        validateXsd: options ? optionalBoolean(options, "validateXsd") ?? false : false,
+        generatePdf: files.has("pdf"),
+        generateTicket: files.has("ticket"),
+        sunatEnvironment: settings.sunatEnvironment,
+        certificateData: certificate,
+        solCredentials: solCredentials ?? undefined,
+        customFetchFn: settings.sunatFetch,
+        branding: files.has("pdf") || files.has("ticket") ? await services.branding.forPrinting(company.id) : undefined,
+      });
     });
     // En cola desde el inicio, o reintento automático si SUNAT o la red fallaron al enviar.
     const job = queued || result.status === "ERROR_COMUNICACION"
@@ -242,7 +281,23 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
   router.on("POST", "/api/companies/:companyId/cpe/preview", async ({ request, response, params, user }) => {
     const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:emit");
     const body = await readJson(request, LARGE_MAX_BODY_BYTES);
-    sendJson(response, 200, await services.emission.previewDocument(parseEmitRequest(company.id, body)));
+    const previewRequest = parseEmitRequest(company.id, body);
+    const preview = await services.emission.previewDocument(previewRequest);
+    await assertCreditNoteAllowed(services.cpe, previewRequest, preview.totals.totalPagar);
+    sendJson(response, 200, preview);
+  });
+
+  /**
+   * Datos para emitir una nota de crédito de este comprobante: cliente, moneda, líneas del original,
+   * notas ya emitidas y saldo por acreditar. `blockers` explica por qué no se puede, si es el caso.
+   */
+  router.on("GET", "/api/companies/:companyId/cpe/:cpeId/credit-note-source", async ({ response, params, user }) => {
+    await requireCompanyAccess(services, user, params.companyId, "cpe:emit");
+    const aggregate = await services.cpe.findById(params.cpeId);
+    if (!aggregate || aggregate.document.companyId !== params.companyId) {
+      throw new ApiError(404, "CPE_NOT_FOUND", "Comprobante no encontrado.");
+    }
+    sendJson(response, 200, await buildCreditNoteSource(services.cpe, aggregate));
   });
 
   /** Encola el envío (o reenvío) a SUNAT de un comprobante firmado. Responde 202 con el trabajo. */
@@ -256,7 +311,7 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
   router.on("GET", "/api/companies/:companyId/cpe", async ({ response, params, query, user }) => {
     await requireCompanyAccess(services, user, params.companyId, "cpe:read");
     const filter = Object.fromEntries(
-      ["cpeType", "series", "startDate", "endDate", "clientDocNumber", "status"]
+      ["cpeType", "series", "startDate", "endDate", "clientDocNumber", "status", "fullNumber"]
         .map((key) => [key, query.get(key) ?? undefined])
         .filter(([, value]) => value !== undefined),
     ) as Record<string, string>;
@@ -270,13 +325,15 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
     }
     const limit = parseLimit(query.get("limit"), 50, 200);
     const offset = parseOffset(query.get("offset"));
+    if (filter.fullNumber) filter.fullNumber = normalizeFullNumber(filter.fullNumber);
+    // Se pide uno más para saber si hay otra página sin contar todo.
     const documents = await services.cpe.listByCompany(params.companyId, {
       ...filter,
       status: filter.status as CpeDatabaseStatus | undefined,
-      limit,
+      limit: limit + 1,
       offset,
     });
-    sendJson(response, 200, { data: documents, limit, offset });
+    sendJson(response, 200, { data: documents.slice(0, limit), limit, offset, hasMore: documents.length > limit });
   });
 
   router.on("GET", "/api/companies/:companyId/cpe/:cpeId", async ({ response, params, user }) => {
@@ -286,6 +343,7 @@ export function registerCpeRoutes(router: Router, services: ApiServices): void {
     if (!aggregate || aggregate.document.companyId !== params.companyId) {
       throw new ApiError(404, "CPE_NOT_FOUND", "Comprobante no encontrado.");
     }
-    sendJson(response, 200, aggregate);
+    const creditNotes = ["01", "03"].includes(aggregate.document.cpeType) ? await findCreditNotesFor(services.cpe, aggregate.document) : [];
+    sendJson(response, 200, { ...aggregate, creditNotes });
   });
 }
