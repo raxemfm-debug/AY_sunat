@@ -8,6 +8,7 @@ import {
   MAX_REASON_LENGTH, modifiedReference, PAGE_SIZE, parseSearch, reasonFor, reasonsFor, STATUS_FILTERS, trimNumber, TYPE_FILTERS,
   validateCreditNoteForm,
 } from "./documents-form.js";
+import { pendingToSend } from "./sunat-queue-form.js";
 
 const PREVIEW_DELAY_MS = 450;
 const NOTE_PATH = "nota-credito";
@@ -27,6 +28,7 @@ export function renderDocuments(holder, { company, rest, onDirtyChange, isCurren
     base: `/api/companies/${encodeURIComponent(company.companyId)}`,
     href: (path = "") => companyHref(company.companyId, path ? `ventas/comprobantes/${path}` : "ventas/comprobantes"),
     canEmit: company.permissions.includes("cpe:emit"),
+    canSend: company.permissions.includes("cpe:send_sunat"),
     onDirtyChange,
     isCurrent,
   };
@@ -225,6 +227,26 @@ async function renderDetail(holder, ctx, cpeId) {
   if (doc.status === "ENVIADO_SUNAT") sunatLines.push("SUNAT todavía no responde; la cola vuelve a consultar sola.");
 
   const actions = [];
+  const sendMessage = h("p", { class: "small", role: "status", hidden: true });
+  // Facturas y sus notas se envían una por una; las boletas van en el resumen diario.
+  if (ctx.canSend && doc.status === "FIRMADO_XML" && pendingToSend([doc], []).length) {
+    actions.push(h("button", { type: "button", class: "btn primary", on: { click: async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      sendMessage.hidden = true;
+      try {
+        await api(`${ctx.base}/cpe/${encodeURIComponent(doc.id)}/send`, { method: "POST" });
+        if (!ctx.isCurrent()) return;
+        sendMessage.className = "small";
+        sendMessage.replaceChildren("Quedó en la cola de envío. ", h("a", { href: companyHref(ctx.company.companyId, "ventas/envios") }, "Ver Envíos a SUNAT"));
+      } catch (failure) {
+        sendMessage.className = "field-error";
+        sendMessage.textContent = failure.message;
+        button.disabled = false;
+      }
+      sendMessage.hidden = false;
+    } } }, "Enviar a SUNAT"));
+  }
   if (canHaveCreditNote(doc) && ctx.canEmit && !["RECHAZADO", "DE_BAJA", "BORRADOR", "CALCULADO"].includes(doc.status)) {
     actions.push(h("a", { class: "btn primary", href: ctx.href(`${doc.id}/${NOTE_PATH}`) }, "Emitir nota de crédito"));
   }
@@ -243,7 +265,8 @@ async function renderDetail(holder, ctx, cpeId) {
       ref ? h("div", {}, h("dt", {}, "Modifica a"), h("dd", {}, h("span", { class: "mono" }, ref.fullNumber), h("span", { class: "cell-sub" }, `${reasonFor(ref.code)?.label ?? `Motivo ${ref.code}`}: ${ref.reason ?? ""}`))) : null,
       h("div", {}, h("dt", {}, "Código hash"), h("dd", { class: "mono break" }, doc.xmlHash ?? "—"))),
     sunatLines.length ? h("ul", { class: "plain small" }, sunatLines.map((line) => h("li", {}, line))) : null,
-    actions.length ? h("div", { class: "form-actions inline" }, actions) : null);
+    actions.length ? h("div", { class: "form-actions inline" }, actions) : null,
+    sendMessage);
 
   const filesCard = h("section", { class: "card", "aria-labelledby": "doc-archivos" },
     h("h2", { id: "doc-archivos" }, "Archivos"),

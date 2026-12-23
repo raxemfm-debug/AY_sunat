@@ -27,6 +27,8 @@ npm run api:dev
 | `app/company-selector.js` | Selector de empresa: búsqueda por razón social o RUC, teclado y lector de pantalla |
 | `app/emission-form.js` | Reglas de Ventas › Emitir: documento del cliente por comprobante, ítems, exportación, cuotas y cuerpo para la API |
 | `app/emission.js` | Pantalla de emisión con vista previa calculada por la API y confirmación |
+| `app/sunat-queue-form.js` | Reglas de Ventas › Envíos a SUNAT: etiquetas, avisos de la cola, acciones por trabajo y facturas por enviar |
+| `app/sunat-queue.js` | Pantalla de Envíos a SUNAT: estado de la cola, por enviar, trabajos, reintento y consulta de ticket |
 | `app/api.js` | Cliente de la API con la sesión (`Authorization: Bearer`) |
 | `app/dom.js` | Creación de nodos sin `innerHTML` |
 | `annual-close-preview.js` | Componente de vista previa del cierre anual (se integrará en su pantalla) |
@@ -132,6 +134,22 @@ Requiere `cpe:read` (todos los roles). Rutas: `ventas/comprobantes`, `ventas/com
   - La serie debe empezar con la letra del original (`FC01` para facturas, `BC01` para boletas).
   - Misma vista previa que la emisión: muestra el número, los importes y el saldo que quedará. La API rechaza (422)
     una nota que supere el saldo, cambie el cliente o la moneda, o tenga fecha anterior al original.
+
+## Ventas › Envíos a SUNAT
+
+Requiere `cpe:read` (todos los roles). Ruta: `ventas/envios`. Enviar, reintentar y consultar exigen `cpe:send_sunat`
+(y `cpe:void` si el lote es una comunicación de baja); los demás roles ven la cola en solo lectura.
+
+- Avisos: envío apagado en el servidor (`SUNAT_SEND_ENABLED`), ambiente beta, falta de Clave SOL en producción,
+  trabajos atrasados más de 2 minutos (señal de que no corre ningún trabajador: `npm run worker`) y trabajos fallidos.
+- Contadores de pendientes, en curso, fallidos y terminados; al pulsarlos se filtra la lista.
+- **Por enviar**: facturas y notas de crédito de facturas en `FIRMADO_XML` que no tienen un envío en la cola, con los
+  días desde la emisión. «Enviar» las encola. Las boletas y sus notas no aparecen: se informan en el resumen diario.
+- **Trabajos**: qué se envía o consulta (comprobante o lote con su ticket), estado e intento, cuándo corre o terminó, y
+  el resultado o el último error. «Reintentar» devuelve un fallido a la cola con los intentos a cero; «Consultar ahora»
+  pregunta a SUNAT por un ticket en proceso sin esperar a la cola. Filtros por estado y tipo; 25 por página.
+- La pantalla se vuelve a leer cada 5 segundos mientras haya trabajos pendientes o en curso (no si la pestaña está oculta).
+- En el detalle de un comprobante, «Enviar a SUNAT» encola el envío de una factura o nota de factura firmada.
 
 ## Seguridad
 

@@ -4,6 +4,7 @@ import {
   type SunatJobEntity,
   type SunatJobFilter,
   type SunatJobKind,
+  type SunatJobSummary,
 } from '../../database/repositories/sunat-job.repository.js';
 import type { CompanyEntity } from '../../database/repositories/types.js';
 import type { SunatBatchService } from '../sunat-batch/sunat-batch.service.js';
@@ -32,6 +33,9 @@ export interface EnqueueResult {
   /** false: ya había un trabajo pendiente o en curso para lo mismo y se devuelve ese. */
   created: boolean;
 }
+
+/** Un pendiente que lleva más de esto vencido indica que no hay trabajador tomando la cola. */
+export const OVERDUE_GRACE_MS = 2 * 60_000;
 
 /** Encola envíos y consultas de ticket. Quien los ejecuta es SunatQueueWorker. */
 export class SunatQueueService {
@@ -91,6 +95,12 @@ export class SunatQueueService {
 
   list(company: CompanyEntity, filter?: SunatJobFilter): Promise<SunatJobEntity[]> {
     return this.jobs.list(company.id, filter);
+  }
+
+  /** Conteo por estado; `overdue` cuenta los que llevan más de `graceMs` esperando a un trabajador. */
+  summary(company: CompanyEntity, graceMs = OVERDUE_GRACE_MS): Promise<SunatJobSummary> {
+    const now = this.now().getTime();
+    return this.jobs.summary(company.id, new Date(now - graceMs).toISOString(), new Date(now).toISOString());
   }
 
   async get(company: CompanyEntity, jobId: string): Promise<SunatJobEntity | null> {

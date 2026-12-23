@@ -55,6 +55,19 @@ export interface SunatJobFilter {
   offset?: number;
 }
 
+/** Cuántos trabajos hay por estado y cuántos están atrasados. */
+export interface SunatJobSummary {
+  pending: number;
+  running: number;
+  failed: number;
+  done: number;
+  /**
+   * Pendientes que debían correr antes de `overdueBefore`, o en curso con la reserva vencida:
+   * señal de que ningún trabajador está tomando la cola.
+   */
+  overdue: number;
+}
+
 export interface FinishJobUpdate {
   status: 'DONE' | 'FAILED';
   result?: string;
@@ -87,6 +100,7 @@ export interface ISunatJobRepository {
   requeue(id: string, runAt: string, maxAttempts: number): Promise<SunatJobEntity | null>;
   findById(id: string): Promise<SunatJobEntity | null>;
   list(companyId: string, filter?: SunatJobFilter): Promise<SunatJobEntity[]>;
+  summary(companyId: string, overdueBefore: string, now: string): Promise<SunatJobSummary>;
   /** Borra trabajos DONE terminados antes de `before`. */
   purgeDone(before: string): Promise<number>;
 }
@@ -205,6 +219,18 @@ export class MemorySunatJobRepository implements ISunatJobRepository {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
       .slice(offset, offset + (filter.limit ?? 50))
       .map((j) => ({ ...j }));
+  }
+
+  async summary(companyId: string, overdueBefore: string, now: string): Promise<SunatJobSummary> {
+    const out: SunatJobSummary = { pending: 0, running: 0, failed: 0, done: 0, overdue: 0 };
+    for (const j of this.jobs.values()) {
+      if (j.companyId !== companyId) continue;
+      if (j.status === 'PENDING') { out.pending += 1; if (j.runAt < overdueBefore) out.overdue += 1; }
+      if (j.status === 'RUNNING') { out.running += 1; if ((j.lockedUntil ?? '') < now) out.overdue += 1; }
+      if (j.status === 'FAILED') out.failed += 1;
+      if (j.status === 'DONE') out.done += 1;
+    }
+    return out;
   }
 
   async purgeDone(before: string): Promise<number> {

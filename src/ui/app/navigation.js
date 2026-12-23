@@ -51,8 +51,8 @@ export const NAV_SECTIONS = [
         label: "Envíos a SUNAT",
         path: "ventas/envios",
         permission: "cpe:read",
-        summary: "Cola de envío, reintentos y tickets.",
-        planned: ["Trabajos pendientes, en curso y fallidos", "Reintento manual", "Consulta de tickets"],
+        summary: "Facturas por enviar, cola de envío con sus reintentos y consulta de tickets.",
+        planned: [],
       },
       {
         id: "resumenes",
