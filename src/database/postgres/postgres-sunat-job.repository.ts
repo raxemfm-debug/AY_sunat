@@ -7,6 +7,7 @@ import {
   type RescheduleJobUpdate,
   type SunatJobEntity,
   type SunatJobFilter,
+  type SunatJobSummary,
   type SunatJobKind,
   type SunatJobStatus,
 } from '../repositories/sunat-job.repository.js';
@@ -186,6 +187,25 @@ export class PostgresSunatJobRepository implements ISunatJobRepository {
       [companyId, filter.kind ?? null, filter.status ?? null, filter.targetId ?? null, filter.limit ?? 50, filter.offset ?? 0],
     );
     return rows.map(toEntity);
+  }
+
+  async summary(companyId: string, overdueBefore: string, now: string): Promise<SunatJobSummary> {
+    const empty: SunatJobSummary = { pending: 0, running: 0, failed: 0, done: 0, overdue: 0 };
+    if (!isUuid(companyId)) return empty;
+    const { rows } = await this.pool.query<{ pending: string; running: string; failed: string; done: string; overdue: string }>(
+      `SELECT count(*) FILTER (WHERE status = 'PENDING') AS pending,
+              count(*) FILTER (WHERE status = 'RUNNING') AS running,
+              count(*) FILTER (WHERE status = 'FAILED') AS failed,
+              count(*) FILTER (WHERE status = 'DONE') AS done,
+              count(*) FILTER (WHERE (status = 'PENDING' AND run_at < $2::timestamptz)
+                                  OR (status = 'RUNNING' AND (locked_until IS NULL OR locked_until < $3::timestamptz))) AS overdue
+         FROM private.sunat_jobs WHERE company_id = $1::uuid`,
+      [companyId, overdueBefore, now],
+    );
+    const row = rows[0];
+    return row
+      ? { pending: Number(row.pending), running: Number(row.running), failed: Number(row.failed), done: Number(row.done), overdue: Number(row.overdue) }
+      : empty;
   }
 
   async purgeDone(before: string): Promise<number> {

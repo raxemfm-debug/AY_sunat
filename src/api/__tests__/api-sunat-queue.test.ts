@@ -356,6 +356,55 @@ for (const backend of backends) {
       expect((await api.request("GET", C("/sunat/jobs?status=MAL"))).status).toBe(400);
     });
 
+    it("estado de la cola: conteos, atrasados, ambiente, permisos y qué envía cada trabajo", async () => {
+      const status = async (path = C("/sunat/queue-status")) => (await api.request("GET", path)).json;
+      expect(await status()).toMatchObject({
+        sunatSendEnabled: true, sunatEnvironment: "beta", solCredentialsMissing: false, canSend: true, canVoid: true,
+        counts: { pending: 0, running: 0, failed: 0, done: 0, overdue: 0 },
+      });
+
+      const first = await emit(invoiceBody(), { queue: true });
+      const second = await emit(invoiceBody(), { queue: true });
+      expect((await status()).counts).toMatchObject({ pending: 2, overdue: 0 });
+      // Nadie toma la cola en 2 minutos: se avisa.
+      advance(2 * 60_000 + 1_000);
+      expect((await status()).counts).toMatchObject({ pending: 2, overdue: 2 });
+
+      const listed = (await api.request("GET", C("/sunat/jobs?limit=1"))).json;
+      expect(listed.hasMore).toBe(true);
+      expect(listed.data).toHaveLength(1);
+      expect(listed.data[0].target).toMatchObject({ kind: "CPE", label: second.fullNumber, type: "01", status: "FIRMADO_XML", total: "2360.00", currency: "PEN" });
+      const page2 = (await api.request("GET", C("/sunat/jobs?limit=1&offset=1"))).json;
+      expect(page2.hasMore).toBe(false);
+      expect(page2.data[0].target.label).toBe(first.fullNumber);
+
+      await worker.runOnce();
+      expect((await status()).counts).toMatchObject({ pending: 0, done: 2, overdue: 0 });
+      const detail = await job(first.job.id);
+      expect(detail.target).toMatchObject({ label: first.fullNumber, status: "ACEPTADO", sunatResponseCode: "0" });
+
+      // Lotes: el destino trae el identificador y el ticket.
+      await emit(boletaBody());
+      env.sunat.outcome = "pending";
+      const rc = await api.request("POST", C("/sunat/daily-summaries"), { referenceDate: "2026-12-04", send: true, async: true });
+      await worker.runOnce();
+      const polls = (await api.request("GET", C("/sunat/jobs?kind=POLL_BATCH"))).json.data;
+      expect(polls[0].target).toMatchObject({ kind: "BATCH", label: rc.json.identifier, type: "RC", status: "EN_PROCESO" });
+      expect(polls[0].target.ticket).toBeTruthy();
+
+      // Por rol y por empresa.
+      const viewer = await api.createUser("viewer-cola@aysunat.test");
+      expect((await api.request("POST", C("/members"), { email: viewer.email, role: "VIEWER" })).status).toBe(201);
+      expect(await (async () => (await api.as(viewer).request("GET", C("/sunat/queue-status"))).json)()).toMatchObject({ canSend: false, canVoid: false });
+      const other = await api.request("POST", "/api/companies", companyBody({ ruc: "20123456786", legalName: "OTRA EMPRESA S.A.C." }));
+      expect((await status(`/api/companies/${other.json.id}/sunat/queue-status`)).counts).toMatchObject({ pending: 0, done: 0, failed: 0 });
+      expect((await api.as(viewer).request("GET", `/api/companies/${other.json.id}/sunat/queue-status`)).status).toBe(404);
+
+      // Producción sin Clave SOL: se avisa sin descifrar nada.
+      await fresh({ sunatEnvironment: "production" });
+      expect(await status()).toMatchObject({ sunatEnvironment: "production", solCredentialsMissing: true });
+    });
+
     it("con el envío apagado no encola, y un trabajo pendiente falla sin llamar a SUNAT", async () => {
       await fresh({ sunatSendEnabled: false });
       const { cpeId } = await emit(invoiceBody());

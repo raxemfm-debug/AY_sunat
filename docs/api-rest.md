@@ -322,11 +322,35 @@ Además:
 
 | Método | Ruta | Permiso |
 |---|---|---|
-| GET | `/api/companies/:id/sunat/jobs?status=&kind=&targetId=` | `cpe:read` |
+| GET | `/api/companies/:id/sunat/queue-status` | `cpe:read` |
+| GET | `/api/companies/:id/sunat/jobs?status=&kind=&targetId=&limit=&offset=` | `cpe:read` |
 | GET | `/api/companies/:id/sunat/jobs/:jobId` | `cpe:read` |
 | POST | `/api/companies/:id/sunat/jobs/:jobId/retry` | `cpe:send_sunat` (+ `cpe:void` si el lote da de baja) |
 
 Tipos: `SEND_CPE`, `SEND_BATCH`, `POLL_BATCH`. Estados: `PENDING`, `RUNNING`, `DONE`, `FAILED`. Cada trabajo muestra `attempts`, `runAt` (próximo intento), `lastErrorCode`, `lastError` y `result`.
+
+La lista responde `{ data, limit, offset, hasMore }` (`limit` hasta 200, 50 por defecto). Cada trabajo (en la lista, el detalle y el reintento) trae `target`, lo que envía o consulta:
+
+- Comprobante: `{ kind: "CPE", label: "F001-00000001", type: "01", status, issueDate, clientName, total, currency, sunatResponseCode, sunatDescription }`.
+- Lote: `{ kind: "BATCH", label: "RC-20261220-1", type: "RC" | "RA", status, issueDate, ticket, sunatResponseCode, sunatDescription }`.
+- `{ kind, label: null }` si el comprobante o el lote ya no existe.
+
+`queue-status` resume la cola de la empresa sin descifrar credenciales:
+
+```json
+{
+  "sunatSendEnabled": true,
+  "sunatEnvironment": "beta",
+  "solCredentialsMissing": false,
+  "canSend": true,
+  "canVoid": true,
+  "counts": { "pending": 2, "running": 0, "failed": 1, "done": 14, "overdue": 1 },
+  "maxAttempts": 7,
+  "maxPolls": 40
+}
+```
+
+`overdue` cuenta los pendientes que debían correr hace más de 2 minutos y los `RUNNING` con la reserva vencida: si crece, no hay trabajador en marcha. `solCredentialsMissing` solo es `true` en producción. `canSend` y `canVoid` dicen si el rol del usuario puede enviar o dar de baja.
 
 ### Reintentos
 

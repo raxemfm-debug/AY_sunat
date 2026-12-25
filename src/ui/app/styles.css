@@ -335,3 +335,32 @@ details.card.help-details > summary { list-style-position: inside; }
   .filters .form-actions { padding-top: 0; }
   .nc-line-field { margin-left: 0; max-width: none; }
 }
+
+/* Ventas › Envíos a SUNAT */
+.queue-page [hidden] { display: none !important; }
+.queue-counters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.counter { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, #fff); cursor: pointer; font: inherit; text-align: left; }
+.counter strong { font-size: 1.4rem; line-height: 1.1; }
+.counter span { font-size: .85rem; color: var(--muted); }
+.counter.error strong { color: var(--err); }
+.counter.ok strong { color: var(--ok); }
+.counter.pending strong { color: var(--warn); }
+.counter.active { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.counter:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.queue-table td:first-child, .queue-table td.result-cell { white-space: normal; }
+.queue-table td:first-child { min-width: 220px; }
+.queue-table td:nth-child(3) { min-width: 0; }
+.queue-table .result-cell { min-width: 200px; max-width: 320px; overflow-wrap: anywhere; font-size: .9rem; }
+.error-text { color: var(--err); font-weight: 600; }
+.warn-text { color: var(--warn); font-weight: 600; }
+@media (max-width: 640px) {
+  .queue-counters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* En móvil cada fila es una tarjeta: nada queda escondido a la derecha. */
+  .queue-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .queue-table, .queue-table tbody, .queue-table tr, .queue-table td { display: block; width: 100%; }
+  .queue-table tr { padding: 10px 12px; border-top: 1px solid #edf0f5; }
+  .queue-table tbody tr:first-child { border-top: 0; }
+  .queue-table td { border: 0; padding: 3px 0; white-space: normal; min-width: 0 !important; max-width: none; text-align: left; }
+  .queue-table td.num { text-align: left; }
+  .queue-table td:empty { display: none; }
+}

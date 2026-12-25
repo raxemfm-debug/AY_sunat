@@ -6,6 +6,7 @@ import { renderPrintingSettings } from "./printing-settings.js";
 import { renderSeriesSettings } from "./series-settings.js";
 import { renderEmission } from "./emission.js";
 import { renderDocuments } from "./documents.js";
+import { renderSunatQueue } from "./sunat-queue.js";
 import { renderCredentialsSettings } from "./credentials-settings.js";
 import { renderMembersSettings } from "./members-settings.js";
 import { clear, h } from "./dom.js";
@@ -446,6 +447,11 @@ async function render() {
       onDirtyChange: setUnsaved,
       isCurrent: () => token === renderToken,
     });
+  }
+  if (found.item.id === "envios") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando la cola de envío…")));
+    main.append(holder);
+    return renderSunatQueue(holder, { company, isCurrent: () => token === renderToken });
   }
   if (found.item.id === "emitir") {
     const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando series y opciones de emisión…")));
