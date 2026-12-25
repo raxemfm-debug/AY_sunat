@@ -129,6 +129,12 @@ export function registerSunatBatchRoutes(router: Router, services: ApiServices):
     sendJson(response, 201, { data: batches.map((batch) => present(batch)) });
   });
 
+  /** Boletas y notas de boleta firmadas que faltan informar, agrupadas por fecha, con su plazo. */
+  router.on("GET", "/api/companies/:companyId/sunat/daily-summaries/pending", async ({ response, params, user }) => {
+    const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:read");
+    sendJson(response, 200, await services.sunatBatches.pendingDailySummaries(company));
+  });
+
   router.on("GET", "/api/companies/:companyId/sunat/batches", async ({ response, params, query, user }) => {
     const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:read");
     const kind = query.get("kind");
@@ -145,7 +151,18 @@ export function registerSunatBatchRoutes(router: Router, services: ApiServices):
       limit,
       offset,
     });
-    sendJson(response, 200, { data: batches.map((batch) => presentBatch(batch)), limit, offset });
+    // Cuántos comprobantes informa o anula cada lote, para listarlos sin abrir uno por uno.
+    const data = await Promise.all(batches.map(async (batch) => {
+      const found = await services.sunatBatches.get(company, batch.id);
+      const lines = found?.lines ?? [];
+      return {
+        ...presentBatch(batch),
+        lineCount: lines.length,
+        informCount: lines.filter((line) => line.action === "INFORM").length,
+        voidCount: lines.filter((line) => line.action === "VOID").length,
+      };
+    }));
+    sendJson(response, 200, { data, limit, offset });
   });
 
   router.on("GET", "/api/companies/:companyId/sunat/batches/:batchId", async ({ response, params, query, user }) => {

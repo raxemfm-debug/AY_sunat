@@ -28,6 +28,8 @@ npm run api:dev
 | `app/emission-form.js` | Reglas de Ventas › Emitir: documento del cliente por comprobante, ítems, exportación, cuotas y cuerpo para la API |
 | `app/emission.js` | Pantalla de emisión con vista previa calculada por la API y confirmación |
 | `app/sunat-queue-form.js` | Reglas de Ventas › Envíos a SUNAT: etiquetas, avisos de la cola, acciones por trabajo y facturas por enviar |
+| `app/daily-summaries-form.js` | Reglas de Ventas › Resúmenes y bajas: plazos por fecha, estado de envío de cada resumen, acciones y generación por partes |
+| `app/daily-summaries.js` | Pantalla de resúmenes diarios: boletas por informar por fecha, generar y enviar, lista de RC con ticket, consulta, XML y CDR |
 | `app/sunat-queue.js` | Pantalla de Envíos a SUNAT: estado de la cola, por enviar, trabajos, reintento y consulta de ticket |
 | `app/api.js` | Cliente de la API con la sesión (`Authorization: Bearer`) |
 | `app/dom.js` | Creación de nodos sin `innerHTML` |
