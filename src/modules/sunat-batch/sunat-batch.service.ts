@@ -63,6 +63,36 @@ export interface VoidRequestItem {
   reason: string;
 }
 
+export interface PendingSummaryDay {
+  /** Fecha de emisión de los comprobantes (la del resumen). */
+  referenceDate: string;
+  count: number;
+  receipts: number;
+  creditNotes: number;
+  /** Boletas menos notas, por moneda. */
+  totals: Array<{ currency: string; total: string }>;
+  daysElapsed: number;
+  /** Días que quedan dentro del plazo configurado; negativo si ya venció. */
+  daysLeft: number;
+  expired: boolean;
+  future: boolean;
+  /** Notas de crédito sin la boleta que modifican: el resumen las rechazaría. */
+  missingReference: string[];
+  documents: Array<{ id: string; cpeType: string; fullNumber: string; clientName: string; clientDocNumber: string; currency: string; totalPagar: string }>;
+}
+
+export interface PendingSummaries {
+  today: string;
+  maxDaysAfterIssue: number;
+  maxLinesPerBatch: number;
+  /** true si hay más pendientes de los que se revisaron (PENDING_SCAN_LIMIT por tipo). */
+  truncated: boolean;
+  days: PendingSummaryDay[];
+}
+
+/** Cuántos comprobantes por tipo se revisan para armar la lista de pendientes. */
+export const PENDING_SCAN_LIMIT = 2000;
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SIGNED_STATUSES = ['FIRMADO_XML'];
 const ACCEPTED_STATUSES = ['ACEPTADO', 'ACEPTADO_CON_OBSERVACIONES'];
@@ -276,6 +306,51 @@ export class SunatBatchService {
       (identifier, issueDate) =>
         buildSummaryDocumentsXml({ issuer: company, id: identifier, referenceDate: input.referenceDate, issueDate, lines: summaryLines }),
     );
+  }
+
+  /**
+   * Boletas y notas de boleta firmadas que aún no están en ningún resumen vigente, agrupadas por
+   * fecha de emisión, con el plazo que queda para informarlas. Es lo que la pantalla ofrece generar.
+   */
+  async pendingDailySummaries(company: CompanyEntity): Promise<PendingSummaries> {
+    const limit = PENDING_SCAN_LIMIT;
+    const candidates = await Promise.all(
+      ['03', '07'].map((cpeType) => this.cpeRepo.listByCompany(company.id, { cpeType, status: 'FIRMADO_XML', limit: limit + 1 })),
+    );
+    const truncated = candidates.some((list) => list.length > limit);
+    const docs = await this.withoutActiveLines(candidates.flatMap((list) => list.slice(0, limit)).filter(belongsToSummary));
+    const today = this.today();
+    const byDate = new Map<string, CpeDocumentEntity[]>();
+    for (const doc of docs) byDate.set(doc.issueDate, [...(byDate.get(doc.issueDate) ?? []), doc]);
+    const days: PendingSummaryDay[] = [...byDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([referenceDate, list]) => {
+        list.sort((a, b) => a.fullNumber.localeCompare(b.fullNumber));
+        const totals = new Map<string, number>();
+        for (const doc of list) {
+          // Las notas de crédito restan del total que se informa ese día.
+          const cents = Math.round(Number(doc.totalPagar) * 100) * (doc.cpeType === '07' ? -1 : 1);
+          totals.set(doc.currency, (totals.get(doc.currency) ?? 0) + cents);
+        }
+        const elapsed = daysBetween(referenceDate, today);
+        return {
+          referenceDate,
+          count: list.length,
+          receipts: list.filter((doc) => doc.cpeType === '03').length,
+          creditNotes: list.filter((doc) => doc.cpeType === '07').length,
+          totals: [...totals.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, cents]) => ({ currency, total: (cents / 100).toFixed(2) })),
+          daysElapsed: elapsed,
+          daysLeft: this.maxDays - elapsed,
+          expired: elapsed > this.maxDays,
+          future: referenceDate > today,
+          missingReference: list.filter((doc) => doc.cpeType === '07' && !creditNoteReference(doc)).map((doc) => doc.fullNumber),
+          documents: list.map((doc) => ({
+            id: doc.id, cpeType: doc.cpeType, fullNumber: doc.fullNumber, clientName: doc.clientName,
+            clientDocNumber: doc.clientDocNumber, currency: doc.currency, totalPagar: doc.totalPagar,
+          })),
+        };
+      });
+    return { today, maxDaysAfterIssue: this.maxDays, maxLinesPerBatch: MAX_BATCH_LINES, truncated, days };
   }
 
   /** Quita los que ya están en un lote vigente para informar (selección automática). */

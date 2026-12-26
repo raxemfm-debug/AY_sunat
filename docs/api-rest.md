@@ -264,6 +264,7 @@ Las boletas y sus notas de crédito se informan a SUNAT en un **resumen diario**
 |---|---|---|
 | POST | `/api/companies/:id/sunat/daily-summaries` | `cpe:send_sunat` |
 | POST | `/api/companies/:id/sunat/voidings` | `cpe:void` |
+| GET | `/api/companies/:id/sunat/daily-summaries/pending` | `cpe:read` |
 | GET | `/api/companies/:id/sunat/batches?kind=RC\|RA&status=...` | `cpe:read` |
 | GET | `/api/companies/:id/sunat/batches/:batchId?include=xml,cdr` | `cpe:read` |
 | POST | `/api/companies/:id/sunat/batches/:batchId/send` | `cpe:send_sunat` (+ `cpe:void` si da de baja) |
@@ -278,6 +279,7 @@ generación del resumen.
 
 ### Flujo
 
+0. `GET .../daily-summaries/pending` lista, por fecha de emisión, las boletas y notas de boleta firmadas que no están en ningún resumen vigente: cantidad, total por moneda (las notas restan), días transcurridos, `daysLeft` y `expired` según el plazo configurado, y notas sin la boleta que modifican. `GET .../batches` incluye en cada lote `lineCount`, `informCount` y `voidCount`.
 1. `POST .../daily-summaries` con `{ "referenceDate": "2026-12-04" }` toma todas las boletas y notas de crédito de boleta **firmadas** de esa fecha que no estén en otro lote. Con `cpeIds` se eligen cuáles. Con `"send": true` también se envía.
 2. `POST .../voidings` con `{ "items": [{ "cpeId": "...", "reason": "Error en el RUC" }] }`. Solo comprobantes **aceptados**. Devuelve un lote por tipo (RA/RC) y fecha de emisión.
 3. `POST .../batches/:id/send` → `EN_PROCESO` con `ticket`. Si SUNAT no entrega ticket queda `ERROR_ENVIO` y se puede reenviar.

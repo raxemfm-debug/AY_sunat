@@ -175,6 +175,40 @@ for (const backend of backends) {
       expect(list.json.data[0].xmlSigned).toBeUndefined();
     });
 
+    it("lista por fecha lo que falta informar, con su plazo, y lo quita al generar el resumen", async () => {
+      await emit(boletaBody());
+      await emit(boletaBody());
+      await emit(creditNoteBody(1));
+      await emit(boletaBody({ issueDate: "2026-12-03" }));
+      await emit(invoiceBody({ issueDate: "2026-12-04" })); // las facturas se envían una por una
+
+      const before = await api.request("GET", C("/sunat/daily-summaries/pending"));
+      expect(before.status, JSON.stringify(before.json)).toBe(200);
+      expect(before.json).toMatchObject({ today: "2026-12-05", maxDaysAfterIssue: 7, maxLinesPerBatch: 500, truncated: false });
+      expect(before.json.days.map((d: any) => d.referenceDate)).toEqual(["2026-12-03", "2026-12-04"]);
+      expect(before.json.days[1]).toMatchObject({
+        count: 3, receipts: 2, creditNotes: 1, daysElapsed: 1, daysLeft: 6, expired: false, future: false, missingReference: [],
+        totals: [{ currency: "PEN", total: "118.00" }],
+      });
+      expect(before.json.days[1].documents.map((d: any) => d.fullNumber)).toEqual(["B001-00000001", "B001-00000002", "BC01-00000001"]);
+
+      const created = await api.request("POST", C("/sunat/daily-summaries"), { referenceDate: "2026-12-04" });
+      expect(created.status, JSON.stringify(created.json)).toBe(201);
+      const after = await api.request("GET", C("/sunat/daily-summaries/pending"));
+      expect(after.json.days.map((d: any) => d.referenceDate)).toEqual(["2026-12-03"]);
+
+      const list = await api.request("GET", C("/sunat/batches?kind=RC"));
+      expect(list.status).toBe(200);
+      expect(list.json.data[0]).toMatchObject({ identifier: "RC-20261205-1", status: "GENERADO", lineCount: 3, informCount: 3, voidCount: 0 });
+      expect(list.json.data[0].xmlSigned).toBeUndefined();
+
+      // Un rechazo devuelve los comprobantes a la lista de pendientes.
+      env.sunat.outcome = "reject";
+      await sendAndResolve(created.json.id);
+      const again = await api.request("GET", C("/sunat/daily-summaries/pending"));
+      expect(again.json.days.map((d: any) => d.referenceDate)).toEqual(["2026-12-03", "2026-12-04"]);
+    });
+
     it("con cpeIds informa solo esos y explica los que no corresponden", async () => {
       const b1 = await emit(boletaBody());
       const f1 = await emit(invoiceBody({ issueDate: "2026-12-04" }));

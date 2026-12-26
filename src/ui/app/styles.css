@@ -364,3 +364,15 @@ details.card.help-details > summary { list-style-position: inside; }
   .queue-table td.num { text-align: left; }
   .queue-table td:empty { display: none; }
 }
+
+/* Ventas › Resúmenes y bajas */
+.summaries-page .actions-cell { display: flex; flex-wrap: wrap; gap: 6px; }
+.summaries-page .actions-cell .btn { white-space: nowrap; }
+.btn.link { background: none; border: 0; padding: 0 4px; color: var(--primary); text-decoration: underline; font-weight: 600; }
+.plain-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: .9rem; }
+.day-docs { margin-top: 4px; font-size: .88rem; }
+.day-docs summary { cursor: pointer; color: var(--primary); font-weight: 600; }
+.summaries-page .detail-row td { background: var(--bg); }
+@media (max-width: 640px) {
+  .summaries-page .actions-cell { display: flex; }
+}
