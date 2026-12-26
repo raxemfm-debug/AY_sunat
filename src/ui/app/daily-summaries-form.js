@@ -26,9 +26,9 @@ export function batchStatusTone(status) {
   return "pending";
 }
 
-/** Consulta de la lista: solo resúmenes diarios (RC); se pide uno más para saber si hay otra página. */
-export function summariesQuery(status, offset = 0, limit = SUMMARIES_PAGE_SIZE) {
-  const params = new URLSearchParams({ kind: "RC" });
+/** Consulta de una lista de lotes (RC o RA); se pide uno más para saber si hay otra página. */
+export function summariesQuery(status, offset = 0, limit = SUMMARIES_PAGE_SIZE, kind = "RC") {
+  const params = new URLSearchParams({ kind: kind === "RA" ? "RA" : "RC" });
   if (status && BATCH_STATUS_LABELS[status]) params.set("status", status);
   params.set("limit", String(limit + 1));
   if (offset) params.set("offset", String(offset));
@@ -62,9 +62,13 @@ export function batchStatusDetail(batch) {
     case "EN_PROCESO":
       return batch.ticket ? `SUNAT entregó el ticket ${batch.ticket}; la cola consulta el resultado sola.` : "Enviado; esperando el ticket de SUNAT.";
     case "ACEPTADO":
-      return batch.sunatDescription || "SUNAT aceptó el resumen: los comprobantes quedaron informados.";
+      return batch.sunatDescription || (batch.kind === "RA"
+        ? "SUNAT aceptó la baja: los comprobantes quedaron dados de baja."
+        : "SUNAT aceptó el resumen: los comprobantes quedaron informados.");
     case "RECHAZADO":
-      return `${sentence(`${batch.sunatResponseCode ? `${batch.sunatResponseCode}: ` : ""}${batch.sunatDescription || "SUNAT rechazó el resumen"}`)} Los comprobantes quedaron libres para un nuevo resumen.`;
+      return `${sentence(`${batch.sunatResponseCode ? `${batch.sunatResponseCode}: ` : ""}${batch.sunatDescription || (batch.kind === "RA" ? "SUNAT rechazó la baja" : "SUNAT rechazó el resumen")}`)} ${batch.kind === "RA" || batch.voidCount > 0
+        ? "Los comprobantes siguen vigentes; puedes pedir la baja de nuevo."
+        : "Los comprobantes quedaron libres para un nuevo resumen."}`;
     case "ERROR_ENVIO":
       return `${sentence(batch.lastError || "No llegó a SUNAT")} Se puede volver a enviar.`;
     default:
@@ -79,12 +83,13 @@ export function batchStatusDetail(batch) {
  */
 export function summaryActions(batch, status, { queuedIds = [] } = {}) {
   const queued = new Set(queuedIds).has(batch.id);
-  const roleOk = Boolean(status?.canSend) && (!(batch.voidCount > 0) || Boolean(status?.canVoid));
+  const voids = batch.kind === "RA" || batch.voidCount > 0;
+  const roleOk = Boolean(status?.canSend) && (!voids || Boolean(status?.canVoid));
   const enabled = Boolean(status?.sunatSendEnabled);
   const sendable = batch.status === "GENERADO" || batch.status === "ERROR_ENVIO";
   let reason = "";
   if (sendable && !enabled) reason = "El envío a SUNAT está apagado en este servidor.";
-  else if (sendable && !roleOk) reason = "Tu rol no permite enviar este resumen.";
+  else if (sendable && !roleOk) reason = batch.kind === "RA" ? "Tu rol no permite enviar esta baja." : "Tu rol no permite enviar este resumen.";
   else if (sendable && queued) reason = "Ya está en la cola de envío.";
   return {
     send: sendable && enabled && roleOk && !queued,

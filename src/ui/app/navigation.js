@@ -59,6 +59,7 @@ export const NAV_SECTIONS = [
         label: "Resúmenes y bajas",
         path: "ventas/resumenes",
         permission: "cpe:read",
+        subpaths: true,
         summary: "Boletas por informar, resúmenes diarios (RC) con su estado de envío y comunicaciones de baja (RA).",
         planned: [],
       },

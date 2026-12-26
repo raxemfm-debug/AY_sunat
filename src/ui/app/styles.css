@@ -376,3 +376,19 @@ details.card.help-details > summary { list-style-position: inside; }
 @media (max-width: 640px) {
   .summaries-page .actions-cell { display: flex; }
 }
+
+/* Ventas › Resúmenes y bajas: baja de comprobantes */
+.btn.danger-solid { background: var(--err); border-color: var(--err); color: #fff; }
+.btn.danger-solid:hover:not(:disabled) { filter: brightness(1.1); }
+.btn.danger-solid:disabled { opacity: .5; cursor: not-allowed; }
+.void-table td.check-cell, .void-table th:first-child { width: 36px; min-width: 0; padding-right: 0; }
+.void-table td:nth-child(2), .void-table td:nth-child(5) { white-space: normal; }
+.void-table .check-cell input { width: 18px; height: 18px; }
+.void-table tr.selected-row td { background: #fff7f7; }
+.summaries-page .notice.warn p { margin: 0 0 6px; }
+.summaries-page .notice.warn p:last-child { margin-bottom: 0; }
+@media (max-width: 640px) {
+  .void-table tr { display: grid !important; grid-template-columns: 32px 1fr; column-gap: 8px; }
+  .void-table td.check-cell { grid-row: span 4; width: auto; }
+  .void-table td:not(.check-cell) { grid-column: 2; }
+}

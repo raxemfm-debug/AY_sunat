@@ -306,6 +306,46 @@ for (const backend of backends) {
       expect(await cpeStatus(boleta)).toBe("DE_BAJA");
     });
 
+    it("lista lo que se puede dar de baja, con destino, plazo y notas, y lo retira mientras la baja esté vigente", async () => {
+      const factura = await emit(invoiceBody({ issueDate: "2026-12-03" }));
+      const boleta = await emit(boletaBody());
+      const old = await emit(invoiceBody({ issueDate: "2026-11-20" })); // fuera de plazo
+      const firmada = await emit(invoiceBody({ issueDate: "2026-12-04" })); // aún no aceptada
+      for (const id of [factura, old]) await api.services.cpe.updateStatus(id, { status: "ACEPTADO", sunatResponseCode: "0" });
+      await sendAndResolve((await api.request("POST", C("/sunat/daily-summaries"), { referenceDate: "2026-12-04" })).json.id);
+      const nc = await emit(invoiceBody({
+        cpeType: "07", series: "FC01", issueDate: "2026-12-04",
+        creditNoteInfo: { discrepancyCode: "01", discrepancyReason: "Anulación", modifiedDocType: "01", modifiedDocSeries: "F001", modifiedDocCorrelative: 1 },
+      }));
+
+      const list = await api.request("GET", C("/sunat/voidings/candidates"));
+      expect(list.status, JSON.stringify(list.json)).toBe(200);
+      expect(list.json).toMatchObject({ today: "2026-12-05", maxDaysAfterIssue: 7, truncated: false });
+      const ids = list.json.documents.map((doc: { id: string }) => doc.id);
+      expect(ids).toEqual([factura, boleta]);
+      expect(ids).not.toContain(old);
+      expect(ids).not.toContain(firmada);
+      expect(ids).not.toContain(nc);
+      expect(list.json.documents[0]).toMatchObject({ fullNumber: "F001-00000001", destination: "RA", daysLeft: 5, creditNotes: ["FC01-00000001"], blockedReason: null });
+      expect(list.json.documents[1]).toMatchObject({ fullNumber: "B001-00000001", destination: "RC", daysLeft: 6, creditNotes: [] });
+
+      // Generar y encolar en un solo paso; mientras la baja está vigente desaparece de la lista.
+      const voided = await api.request("POST", C("/sunat/voidings"), { items: [{ cpeId: factura, reason: "Error en el RUC" }], send: true, async: true });
+      expect(voided.status, JSON.stringify(voided.json)).toBe(201);
+      expect(voided.json.data[0]).toMatchObject({ kind: "RA", status: "GENERADO" });
+      expect(voided.json.data[0].job).toMatchObject({ kind: "SEND_BATCH", status: "PENDING", targetId: voided.json.data[0].id });
+      const after = (await api.request("GET", C("/sunat/voidings/candidates"))).json.documents.map((doc: { id: string }) => doc.id);
+      expect(after).toEqual([boleta]);
+
+      // Rechazada la baja, el comprobante vuelve a la lista.
+      env.sunat.outcome = "reject";
+      expect((await sendAndResolve(voided.json.data[0].id)).json.status).toBe("RECHAZADO");
+      const again = (await api.request("GET", C("/sunat/voidings/candidates"))).json.documents.map((doc: { id: string }) => doc.id);
+      expect(again).toEqual([factura, boleta]);
+
+      expect((await api.request("POST", C("/sunat/voidings"), { items: [{ cpeId: boleta, reason: "x" }], async: true })).status).toBe(400);
+    });
+
     it("respeta el plazo configurado desde la emisión", async () => {
       await emit(boletaBody({ issueDate: "2026-11-20" }));
       const late = await api.request("POST", C("/sunat/daily-summaries"), { referenceDate: "2026-11-20" });

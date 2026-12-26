@@ -265,6 +265,7 @@ Las boletas y sus notas de crédito se informan a SUNAT en un **resumen diario**
 | POST | `/api/companies/:id/sunat/daily-summaries` | `cpe:send_sunat` |
 | POST | `/api/companies/:id/sunat/voidings` | `cpe:void` |
 | GET | `/api/companies/:id/sunat/daily-summaries/pending` | `cpe:read` |
+| GET | `/api/companies/:id/sunat/voidings/candidates` | `cpe:read` |
 | GET | `/api/companies/:id/sunat/batches?kind=RC\|RA&status=...` | `cpe:read` |
 | GET | `/api/companies/:id/sunat/batches/:batchId?include=xml,cdr` | `cpe:read` |
 | POST | `/api/companies/:id/sunat/batches/:batchId/send` | `cpe:send_sunat` (+ `cpe:void` si da de baja) |
@@ -279,6 +280,7 @@ generación del resumen.
 
 ### Flujo
 
+- `GET .../voidings/candidates` lista los comprobantes aceptados (01, 03, 07) emitidos dentro del plazo que no tienen otra baja vigente: destino (`RA` comunicación de baja o `RC` resumen con estado 3), `daysLeft`, notas de crédito vigentes que los modifican (`creditNotes`) y `blockedReason` si no se pueden dar de baja. `POST .../voidings` acepta `send: true` y `async: true` como el resumen diario (enviar exige además `cpe:send_sunat`); cada lote devuelve su `job`.
 0. `GET .../daily-summaries/pending` lista, por fecha de emisión, las boletas y notas de boleta firmadas que no están en ningún resumen vigente: cantidad, total por moneda (las notas restan), días transcurridos, `daysLeft` y `expired` según el plazo configurado, y notas sin la boleta que modifican. `GET .../batches` incluye en cada lote `lineCount`, `informCount` y `voidCount`.
 1. `POST .../daily-summaries` con `{ "referenceDate": "2026-12-04" }` toma todas las boletas y notas de crédito de boleta **firmadas** de esa fecha que no estén en otro lote. Con `cpeIds` se eligen cuáles. Con `"send": true` también se envía.
 2. `POST .../voidings` con `{ "items": [{ "cpeId": "...", "reason": "Error en el RUC" }] }`. Solo comprobantes **aceptados**. Devuelve un lote por tipo (RA/RC) y fecha de emisión.
