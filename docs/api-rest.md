@@ -235,12 +235,18 @@ nota de crédito de factura (salvo la exportación a un no domiciliado identific
 | Método | Ruta | Descripción |
 | --- | --- | --- |
 | POST | `/api/companies/:companyId/purchases` | Registrar (409 si el comprobante ya existe) |
+| POST | `/api/companies/:companyId/purchases/preview` | Calcular sin guardar: `{ record, duplicate }` (`duplicate` es el registro existente con el mismo CAR, o `null`) |
+| GET | `/api/companies/:companyId/purchases/suppliers?search=&limit=` | Proveedores de la empresa por nombre o inicio del número (máx. 50) |
 | GET | `/api/companies/:companyId/purchases?period=YYYY-MM` | Listar el período |
 | GET | `/api/companies/:companyId/purchases/summary?period=YYYY-MM` | Resumen mensual |
 | GET | `/api/companies/:companyId/purchases/:car` | Detalle por CAR |
 | PATCH | `/api/companies/:companyId/purchases/:car/sire-status` | `{ "status": "ACEPTADO" }` |
 
 La empresa compradora siempre es la de la ruta; un `companyRuc` en el cuerpo se ignora.
+
+Al registrar y en la vista previa se responde 400 si la emisión es posterior a hoy (hora de Lima), si el período de
+anotación es anterior al mes de emisión, si el vencimiento es anterior a la emisión, o si una nota de crédito o débito
+no indica el comprobante que modifica (o este es posterior a la nota). La vista previa exige `purchases:write`.
 
 ### Contabilidad
 

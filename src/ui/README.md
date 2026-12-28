@@ -31,6 +31,8 @@ npm run api:dev
 | `app/daily-summaries-form.js` | Reglas de Ventas › Resúmenes y bajas: plazos por fecha, estado de envío de cada resumen, acciones y generación por partes |
 | `app/daily-summaries.js` | Pantalla de resúmenes y bajas: boletas por informar por fecha, resúmenes diarios (RC), dar de baja comprobantes aceptados y comunicaciones de baja (RA) con ticket, consulta, XML y CDR |
 | `app/voidings-form.js` | Reglas de la baja: destino RA/RC, plazo, motivo, lotes que se generarán, avisos y armado del pedido |
+| `app/purchases-form.js` | Reglas de Compras › Registro: documento del proveedor por comprobante, series, fechas y período, notas con comprobante modificado, detracción, ítems, filtros y cuerpo para la API |
+| `app/purchases.js` | Pantalla del registro de compras: mes con totales en soles, detalle con estado en SIRE y registro con vista previa, aviso de duplicado y confirmación |
 | `app/sunat-queue.js` | Pantalla de Envíos a SUNAT: estado de la cola, por enviar, trabajos, reintento y consulta de ticket |
 | `app/api.js` | Cliente de la API con la sesión (`Authorization: Bearer`) |
 | `app/dom.js` | Creación de nodos sin `innerHTML` |
@@ -153,6 +155,26 @@ Requiere `cpe:read` (todos los roles). Ruta: `ventas/envios`. Enviar, reintentar
   pregunta a SUNAT por un ticket en proceso sin esperar a la cola. Filtros por estado y tipo; 25 por página.
 - La pantalla se vuelve a leer cada 5 segundos mientras haya trabajos pendientes o en curso (no si la pestaña está oculta).
 - En el detalle de un comprobante, «Enviar a SUNAT» encola el envío de una factura o nota de factura firmada.
+
+## Compras › Registro de compras
+
+Requiere `purchases:read` (titular, administrador, contador y consulta). Ruta: `compras/registro`; registrar exige
+`purchases:write` (titular, administrador y contador). Subrutas: `compras/registro/nueva` y `compras/registro/<CAR>`
+(el CAR va en minúsculas en la ruta y se consulta en mayúsculas).
+
+- **Registro del mes**: período, búsqueda por proveedor, RUC o número, filtro por estado en SIRE y «solo sin crédito
+  fiscal». Los totales salen de `GET /reports/purchases` (en soles: los dólares se convierten con su tipo de cambio,
+  las notas de crédito restan y no se suman las excluidas de SIRE). «Descargar CSV» baja el mismo registro.
+- **Detalle**: proveedor, fechas, período, moneda, pago por banco, detracción, comprobante modificado, CAR, ítems con su
+  destino y clasificación, totales y, si no hay crédito fiscal, el motivo. Quien registra puede anotar el estado en
+  SIRE (excluir pide confirmación).
+- **Registrar compra**: tipo (factura, boleta, nota de crédito o de débito), serie y número, emisión, vencimiento y
+  período de anotación (sigue al mes de emisión hasta que se cambia a mano); proveedor con autocompletado de los ya
+  registrados (`GET /purchases/suppliers`); moneda y tipo de cambio, forma de pago y pago por banco; comprobante
+  modificado para las notas; detracción; ítems con valor sin IGV, destino del IGV y clasificación.
+- La vista previa (`POST /purchases/preview`) calcula IGV, total y crédito fiscal sin guardar, explica por qué no hay
+  crédito (bancarización, detracción sin depósito, antigüedad) y avisa si el comprobante ya está registrado; en ese
+  caso no deja registrar. Registrar pide confirmación y permite seguir con otra compra del mismo mes.
 
 ## Seguridad
 

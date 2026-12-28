@@ -75,7 +75,8 @@ export const NAV_SECTIONS = [
         path: "compras/registro",
         permission: "purchases:read",
         summary: "Comprobantes de proveedores y crédito fiscal.",
-        planned: ["Registro con detección de duplicados", "Destino del crédito fiscal", "Proveedores"],
+        subpaths: true,
+        planned: [],
       },
       {
         id: "sire",

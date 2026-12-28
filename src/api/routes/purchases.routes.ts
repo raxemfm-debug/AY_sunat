@@ -11,6 +11,7 @@ import {
   optionalEnum,
   optionalObject,
   optionalString,
+  parseLimit,
   readJson,
   requiredAmount,
   requiredDate,
@@ -50,12 +51,12 @@ export function parsePurchase(companyRuc: string, body: JsonObject): PurchaseDoc
     supplier: {
       docType: requiredEnum(supplier, "docType", IDENTITY_DOC_TYPES),
       docNumber: requiredString(supplier, "docNumber", 15),
-      name: requiredString(supplier, "name", 300),
-      tradeName: optionalString(supplier, "tradeName", 300),
+      name: requiredString(supplier, "name", 255),
+      tradeName: optionalString(supplier, "tradeName", 255),
       isHabido: optionalBoolean(supplier, "isHabido"),
       isActive: optionalBoolean(supplier, "isActive"),
       address: optionalString(supplier, "address", 300),
-      email: optionalString(supplier, "email", 200),
+      email: optionalString(supplier, "email", 255),
     },
     docType: requiredEnum(body, "docType", PURCHASE_DOC_TYPES),
     series: requiredString(body, "series", 4).toUpperCase(),
@@ -93,11 +94,41 @@ export function parsePurchase(companyRuc: string, body: JsonObject): PurchaseDoc
   };
 }
 
+const limaToday = (now = new Date()) => now.toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+
+/**
+ * Reglas de registro que no dependen del cálculo: la API las exige aunque la pantalla
+ * ya las revise, para que ningún cliente guarde una compra que el RCE no admite.
+ */
+export function checkPurchaseRules(input: PurchaseDocumentInput, today = limaToday()): void {
+  if (input.issueDate > today) {
+    throw new ApiError(400, "INVALID_INPUT", "La fecha de emisión no puede ser posterior a hoy.");
+  }
+  if (input.accountingPeriod < input.issueDate.slice(0, 7)) {
+    throw new ApiError(400, "INVALID_INPUT", "El período de anotación no puede ser anterior al mes de emisión del comprobante.");
+  }
+  if (input.dueDate && input.dueDate < input.issueDate) {
+    throw new ApiError(400, "INVALID_INPUT", "El vencimiento no puede ser anterior a la emisión.");
+  }
+  if ((input.docType === "07" || input.docType === "08") && !input.modifiedDocument) {
+    throw new ApiError(400, "INVALID_INPUT", "Las notas de crédito y de débito deben indicar el comprobante que modifican.");
+  }
+  if (input.modifiedDocument && input.modifiedDocument.issueDate > input.issueDate) {
+    throw new ApiError(400, "INVALID_INPUT", "El comprobante modificado no puede ser posterior a la nota.");
+  }
+}
+
+const parseChecked = (companyRuc: string, body: JsonObject): PurchaseDocumentInput => {
+  const input = parsePurchase(companyRuc, body);
+  checkPurchaseRules(input);
+  return input;
+};
+
 export function registerPurchaseRoutes(router: Router, services: ApiServices): void {
   router.on("POST", "/api/companies/:companyId/purchases", async ({ request, response, params, user }) => {
     const { company } = await requireCompanyAccess(services, user, params.companyId, "purchases:write");
     const body = await readJson(request, LARGE_MAX_BODY_BYTES);
-    const record = await services.purchases.registerPurchase(parsePurchase(company.ruc, body));
+    const record = await services.purchases.registerPurchase(parseChecked(company.ruc, body));
     sendJson(response, 201, record);
   });
 
@@ -105,6 +136,20 @@ export function registerPurchaseRoutes(router: Router, services: ApiServices): v
     const { company } = await requireCompanyAccess(services, user, params.companyId, "purchases:read");
     const period = requirePeriod(query.get("period"));
     sendJson(response, 200, { data: await services.purchases.listByPeriod(company.ruc, period), period });
+  });
+
+  // Calcula sin guardar: importes, crédito fiscal y si el comprobante ya está registrado.
+  router.on("POST", "/api/companies/:companyId/purchases/preview", async ({ request, response, params, user }) => {
+    const { company } = await requireCompanyAccess(services, user, params.companyId, "purchases:write");
+    const body = await readJson(request, LARGE_MAX_BODY_BYTES);
+    sendJson(response, 200, await services.purchases.previewPurchase(parseChecked(company.ruc, body)));
+  });
+
+  router.on("GET", "/api/companies/:companyId/purchases/suppliers", async ({ response, params, query, user }) => {
+    const { company } = await requireCompanyAccess(services, user, params.companyId, "purchases:read");
+    const search = (query.get("search") ?? "").slice(0, 100);
+    const limit = parseLimit(query.get("limit"), 20, 50);
+    sendJson(response, 200, { data: await services.purchases.listSuppliers(company.ruc, { search, limit }) });
   });
 
   // Registrada antes de /:car para que "summary" no se lea como un CAR.
