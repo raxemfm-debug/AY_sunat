@@ -457,7 +457,7 @@ async function render() {
   if (found.item.id === "resumenes") {
     const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando resúmenes diarios…")));
     main.append(holder);
-    return renderDailySummaries(holder, { company, isCurrent: () => token === renderToken });
+    return renderDailySummaries(holder, { company, rest: found.rest, isCurrent: () => token === renderToken });
   }
   if (found.item.id === "emitir") {
     const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando series y opciones de emisión…")));

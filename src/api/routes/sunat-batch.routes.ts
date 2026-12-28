@@ -118,15 +118,39 @@ export function registerSunatBatchRoutes(router: Router, services: ApiServices):
 
   /** Da de baja comprobantes aceptados: facturas por comunicación de baja, boletas por resumen con estado 3. */
   router.on("POST", "/api/companies/:companyId/sunat/voidings", async ({ request, response, params, user }) => {
-    const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:void");
+    const { company, role } = await requireCompanyAccess(services, user, params.companyId, "cpe:void");
     const body = await readJson(request);
     const items = requiredObjectArray(body, "items", 500).map((item) => ({
       cpeId: requiredString(item, "cpeId", 64),
       reason: requiredString(item, "reason", 100),
     }));
+    const send = optionalBoolean(body, "send") ?? false;
+    const queued = optionalBoolean(body, "async") ?? false;
+    if (queued && !send) throw new ApiError(400, "INVALID_INPUT", "async solo se usa junto con send: true.");
+    if (send) assertPermissions(role, ["cpe:send_sunat"]);
+    const ctx = send ? await sendContext(services, company) : null;
     const certificate = await signingCertificateOrFail(services, company);
     const batches = await services.sunatBatches.createVoiding(company, items, certificate, user?.id);
-    sendJson(response, 201, { data: batches.map((batch) => present(batch)) });
+    const data = [];
+    for (let result of batches) {
+      let job = null;
+      if (ctx) {
+        if (queued) {
+          job = (await services.sunatQueue.enqueueBatchSend(company, result.batch.id, user?.id)).job;
+        } else {
+          result = await services.sunatBatches.send(company, result.batch.id, ctx);
+          job = await schedulePoll(services, result, user?.id);
+        }
+      }
+      data.push({ ...present(result), job });
+    }
+    sendJson(response, 201, { data });
+  });
+
+  /** Comprobantes aceptados que aún se pueden dar de baja (dentro del plazo y sin otra baja vigente). */
+  router.on("GET", "/api/companies/:companyId/sunat/voidings/candidates", async ({ response, params, user }) => {
+    const { company } = await requireCompanyAccess(services, user, params.companyId, "cpe:read");
+    sendJson(response, 200, await services.sunatBatches.voidableDocuments(company));
   });
 
   /** Boletas y notas de boleta firmadas que faltan informar, agrupadas por fecha, con su plazo. */

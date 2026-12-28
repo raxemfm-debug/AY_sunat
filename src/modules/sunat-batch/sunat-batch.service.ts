@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { CompanyEntity, CpeDocumentEntity } from '../../database/repositories/types.js';
+import type { CompanyEntity, CpeDatabaseStatus, CpeDocumentEntity } from '../../database/repositories/types.js';
 import type { ICpeRepository } from '../../database/repositories/cpe.repository.js';
 import {
   BatchLineConflictError,
@@ -81,6 +81,32 @@ export interface PendingSummaryDay {
   documents: Array<{ id: string; cpeType: string; fullNumber: string; clientName: string; clientDocNumber: string; currency: string; totalPagar: string }>;
 }
 
+export interface VoidableDocument {
+  id: string;
+  cpeType: string;
+  fullNumber: string;
+  issueDate: string;
+  clientName: string;
+  clientDocNumber: string;
+  currency: string;
+  totalPagar: string;
+  /** RA: comunicación de baja (facturas y sus notas). RC: resumen diario con estado 3 (boletas y sus notas). */
+  destination: SunatBatchKind;
+  daysLeft: number;
+  /** Notas de crédito vigentes que lo modifican: la pantalla avisa antes de darlo de baja. */
+  creditNotes: string[];
+  /** Si no se puede dar de baja, por qué. */
+  blockedReason: string | null;
+}
+
+export interface VoidableDocuments {
+  today: string;
+  maxDaysAfterIssue: number;
+  maxLinesPerBatch: number;
+  truncated: boolean;
+  documents: VoidableDocument[];
+}
+
 export interface PendingSummaries {
   today: string;
   maxDaysAfterIssue: number;
@@ -95,7 +121,9 @@ export const PENDING_SCAN_LIMIT = 2000;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SIGNED_STATUSES = ['FIRMADO_XML'];
-const ACCEPTED_STATUSES = ['ACEPTADO', 'ACEPTADO_CON_OBSERVACIONES'];
+/** Comprobantes revisados por tipo para armar la lista de los que se pueden dar de baja. */
+export const VOIDABLE_SCAN_LIMIT = 2000;
+const ACCEPTED_STATUSES: CpeDatabaseStatus[] = ['ACEPTADO', 'ACEPTADO_CON_OBSERVACIONES'];
 
 function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
@@ -353,22 +381,74 @@ export class SunatBatchService {
     return { today, maxDaysAfterIssue: this.maxDays, maxLinesPerBatch: MAX_BATCH_LINES, truncated, days };
   }
 
+  /**
+   * Comprobantes aceptados que todavía se pueden dar de baja: dentro del plazo y sin otra baja vigente.
+   * Es la lista que ofrece la pantalla; createVoiding vuelve a validar todo al generar.
+   */
+  async voidableDocuments(company: CompanyEntity): Promise<VoidableDocuments> {
+    const today = this.today();
+    const startDate = new Date(Date.parse(`${today}T00:00:00Z`) - this.maxDays * 86_400_000).toISOString().slice(0, 10);
+    const limit = VOIDABLE_SCAN_LIMIT;
+    const lists = await Promise.all(
+      ACCEPTED_STATUSES.flatMap((status) => ['01', '03', '07'].map((cpeType) =>
+        this.cpeRepo.listByCompany(company.id, { cpeType, status, startDate, endDate: today, limit: limit + 1 }))),
+    );
+    const truncated = lists.some((list) => list.length > limit);
+    const accepted = lists.flatMap((list) => list.slice(0, limit));
+    const voiding = await this.activeLineIds(company.id, ['RC', 'RA'], 'VOID');
+    // Notas vigentes que modifican cada comprobante (las dadas de baja o rechazadas no cuentan).
+    const notes = (await this.cpeRepo.listByCompany(company.id, { cpeType: '07', startDate, limit: limit * 2 }))
+      .filter((doc) => !['DE_BAJA', 'RECHAZADO'].includes(doc.status));
+    const notesByTarget = new Map<string, string[]>();
+    for (const note of notes) {
+      const info = (note.rawPayload as { creditNoteInfo?: { modifiedDocType?: string; modifiedDocSeries?: string; modifiedDocCorrelative?: number | string } } | null)?.creditNoteInfo;
+      if (!info?.modifiedDocSeries || info.modifiedDocCorrelative === undefined) continue;
+      const target = `${info.modifiedDocType}|${info.modifiedDocSeries.toUpperCase()}-${String(info.modifiedDocCorrelative).padStart(8, '0')}`;
+      notesByTarget.set(target, [...(notesByTarget.get(target) ?? []), note.fullNumber]);
+    }
+    const documents = accepted
+      .filter((doc) => !voiding.has(doc.id))
+      .sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.fullNumber.localeCompare(b.fullNumber))
+      .map((doc): VoidableDocument => {
+        const creditNotes = (notesByTarget.get(`${doc.cpeType}|${doc.fullNumber}`) ?? []).sort();
+        let blockedReason: string | null = null;
+        if (doc.cpeType === '07' && belongsToSummary(doc) && !creditNoteReference(doc)) blockedReason = 'No se guardó la boleta que modifica.';
+        return {
+          id: doc.id, cpeType: doc.cpeType, fullNumber: doc.fullNumber, issueDate: doc.issueDate,
+          clientName: doc.clientName, clientDocNumber: doc.clientDocNumber, currency: doc.currency, totalPagar: doc.totalPagar,
+          destination: belongsToSummary(doc) ? 'RC' : 'RA',
+          daysLeft: this.maxDays - daysBetween(doc.issueDate, today),
+          creditNotes,
+          blockedReason,
+        };
+      });
+    return { today, maxDaysAfterIssue: this.maxDays, maxLinesPerBatch: MAX_BATCH_LINES, truncated, documents };
+  }
+
+  /** Comprobantes que ya tienen una línea con esa acción en un lote vigente. */
+  private async activeLineIds(companyId: string, kinds: SunatBatchKind[], action: 'INFORM' | 'VOID'): Promise<Set<string>> {
+    const taken = new Set<string>();
+    for (const kind of kinds) {
+      for (const status of ['GENERADO', 'EN_PROCESO', 'ERROR_ENVIO', 'ACEPTADO'] as const) {
+        for (let offset = 0; ; offset += 200) {
+          const page = await this.batchRepo.list(companyId, { kind, status, limit: 200, offset });
+          for (const batch of page) {
+            for (const line of await this.batchRepo.getLines(batch.id)) if (line.action === action) taken.add(line.cpeId);
+          }
+          if (page.length < 200) break;
+        }
+      }
+    }
+    return taken;
+  }
+
   /** Quita los que ya están en un lote vigente para informar (selección automática). */
   private async withoutActiveLines(docs: CpeDocumentEntity[]): Promise<CpeDocumentEntity[]> {
     if (!docs.length) return docs;
-    const companyId = docs[0].companyId;
-    const taken = new Set<string>();
-    for (const status of ['GENERADO', 'EN_PROCESO', 'ERROR_ENVIO', 'ACEPTADO'] as const) {
-      for (let offset = 0; ; offset += 200) {
-        const page = await this.batchRepo.list(companyId, { kind: 'RC', status, limit: 200, offset });
-        for (const batch of page) {
-          for (const line of await this.batchRepo.getLines(batch.id)) if (line.action === 'INFORM') taken.add(line.cpeId);
-        }
-        if (page.length < 200) break;
-      }
-    }
+    const taken = await this.activeLineIds(docs[0].companyId, ['RC'], 'INFORM');
     return docs.filter((doc) => !taken.has(doc.id));
   }
+
 
   /**
    * Baja de comprobantes aceptados. Facturas y sus notas: comunicación de baja (RA).

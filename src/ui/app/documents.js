@@ -29,6 +29,7 @@ export function renderDocuments(holder, { company, rest, onDirtyChange, isCurren
     href: (path = "") => companyHref(company.companyId, path ? `ventas/comprobantes/${path}` : "ventas/comprobantes"),
     canEmit: company.permissions.includes("cpe:emit"),
     canSend: company.permissions.includes("cpe:send_sunat"),
+    canVoid: company.permissions.includes("cpe:void"),
     onDirtyChange,
     isCurrent,
   };
@@ -246,6 +247,10 @@ async function renderDetail(holder, ctx, cpeId) {
       }
       sendMessage.hidden = false;
     } } }, "Enviar a SUNAT"));
+  }
+  // La baja se pide en Resúmenes y bajas, que decide si va en comunicación de baja o en resumen.
+  if (ctx.canVoid && ["ACEPTADO", "ACEPTADO_CON_OBSERVACIONES"].includes(doc.status) && ["01", "03", "07"].includes(doc.cpeType)) {
+    actions.push(h("a", { class: "btn ghost", href: companyHref(ctx.company.companyId, `ventas/resumenes/baja/${doc.id}`) }, "Dar de baja"));
   }
   if (canHaveCreditNote(doc) && ctx.canEmit && !["RECHAZADO", "DE_BAJA", "BORRADOR", "CALCULADO"].includes(doc.status)) {
     actions.push(h("a", { class: "btn primary", href: ctx.href(`${doc.id}/${NOTE_PATH}`) }, "Emitir nota de crédito"));
