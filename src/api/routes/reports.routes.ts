@@ -10,6 +10,7 @@ import {
   journalToCsv,
   ledgerToCsv,
   PURCHASES_CSV_COLUMNS,
+  SIRE_BOOKS,
   SALES_CSV_COLUMNS,
   toCsv,
   trialBalanceToCsv,
@@ -105,6 +106,14 @@ export function registerReportRoutes(router: Router, services: ApiServices): voi
     const register = await reports.purchaseRegister(company, period);
     if (as === "csv") return sendFile(response, { body: toCsv(register.rows, PURCHASES_CSV_COLUMNS), contentType: CSV, fileName: `${company.ruc}-compras-${period}.csv` });
     sendJson(response, 200, register);
+  });
+
+  // ---- Revisión del TXT de SIRE antes de descargarlo ----
+  router.on("GET", `${base}/reports/sire`, async ({ response, params, query, user }) => {
+    const book = choice(query.get("book") ?? "", SIRE_BOOKS, "book");
+    const { company } = await requireCompanyAccess(services, user, params.companyId, book === "rvie" ? "cpe:read" : "purchases:read");
+    const period = requirePeriod(query.get("period"));
+    sendJson(response, 200, await reports.sirePreview(company, book, period, sireTxtOverrides(query, book === "rce")));
   });
 
   // ---- Preliquidación 621 (usa ventas y compras: la ve quien lleva la contabilidad) ----

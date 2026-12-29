@@ -154,6 +154,83 @@ for (const backend of backends) {
       expect(csv.body.toString("utf8")).toContain("PROVEEDOR CENTRAL S.A.C.");
     });
 
+    describe("revisión del TXT de SIRE", () => {
+      it("RVIE: muestra cada línea con sus 33 campos, igual que el archivo", async () => {
+        await emit(invoice());
+        await emit(creditNote());
+        await emit(boleta(), false);
+        const res = await api.request("GET", C(`/reports/sire?book=rvie&period=${PERIOD}`));
+        expect(res.status, JSON.stringify(res.json)).toBe(200);
+        const p = res.json;
+        expect(p).toMatchObject({ book: "rvie", bookCode: "140400", period: PERIOD, hasInformation: true, lineCount: 3, fieldCount: 33, pendingSunat: 1, truncated: false });
+        expect(p.fieldLabels).toHaveLength(33);
+        expect(p.fileName).toMatch(/^LE10445533811202612.*140400.*\.txt$/);
+        expect(p.zipFileName).toBe(p.fileName.replace(/\.txt$/, ".zip"));
+        expect(p.totals).toMatchObject({ documents: 3, total: "1888.00" });
+        expect(p.serverDefaults).toEqual({ trailingSeparator: false, rceFieldCount: 41 });
+        expect(p.warnings.join(" ")).toMatch(/sin respuesta/i);
+        for (const line of p.lines) {
+          expect(line.fields).toHaveLength(33);
+          expect(line.raw).toBe(line.fields.join("|"));
+        }
+        const nc = p.lines.find((l: any) => l.docType === "07");
+        expect(nc).toMatchObject({ ref: "FC01-00000001", total: "-590.00" });
+        expect(nc.fields[25]).toBe("-590.00"); // campo 26: total
+        expect(nc.fields.slice(29, 32)).toEqual(["01", "F001", "00000001"]); // campos 30 a 32
+
+        // Lo mismo que lleva el ZIP.
+        const zip = await JSZip.loadAsync((await api.download(C(`/reports/sales?period=${PERIOD}&format=rvie`))).body);
+        const [name] = Object.keys(zip.files);
+        expect(name).toBe(p.fileName);
+        expect((await zip.file(name)!.async("string")).trim().split(/\r?\n/)).toEqual(p.lines.map((l: any) => l.raw));
+      });
+
+      it("RCE: 37 o 41 campos y palote final según lo pedido; las excluidas no van", async () => {
+        expect((await api.request("POST", C("/purchases"), purchaseBody({ accountingPeriod: PERIOD, issueDate: "2026-12-02" }))).status).toBe(201);
+        const second = await api.request("POST", C("/purchases"), purchaseBody({ accountingPeriod: PERIOD, issueDate: "2026-12-02", correlative: 77 }));
+        expect(second.status).toBe(201);
+        expect((await api.request("PATCH", C(`/purchases/${second.json.car}/sire-status`), { status: "EXCLUIDO" })).status).toBe(200);
+
+        const base = await api.request("GET", C(`/reports/sire?book=rce&period=${PERIOD}`));
+        expect(base.status, JSON.stringify(base.json)).toBe(200);
+        expect(base.json).toMatchObject({ book: "rce", bookCode: "080400", lineCount: 1, fieldCount: 41, left: { count: 1 } });
+        expect(base.json.lines[0].fields).toHaveLength(41);
+        expect(base.json.lines[0]).toMatchObject({ counterpartName: "PROVEEDOR CENTRAL S.A.C.", state: "PROPUESTA_PENDIENTE" });
+
+        const short = await api.request("GET", C(`/reports/sire?book=rce&period=${PERIOD}&rceFields=37&trailingSeparator=true`));
+        expect(short.json).toMatchObject({ fieldCount: 37, txtOptions: { trailingSeparator: true, rceFieldCount: 37 } });
+        expect(short.json.fieldLabels).toHaveLength(37);
+        const line = short.json.lines[0];
+        expect(line.fields).toHaveLength(37);
+        expect(line.raw).toBe(`${line.fields.join("|")}|`);
+      });
+
+      it("período sin comprobantes: archivo con indicador 0 y sin líneas", async () => {
+        const res = await api.request("GET", C(`/reports/sire?book=rce&period=2026-11`));
+        expect(res.status).toBe(200);
+        expect(res.json).toMatchObject({ hasInformation: false, lineCount: 0, lines: [] });
+        expect(res.json.fileName).toMatch(/^LE10445533811202611.*080400.*\.txt$/);
+      });
+
+      it("valida libro, período y ajustes", async () => {
+        for (const query of ["book=lmv&period=2026-12", "period=2026-12", "book=rce&period=2026-13", "book=rvie&period=2026-12&rceFields=37", "book=rce&period=2026-12&rceFields=40", "book=rce&period=2026-12&trailingSeparator=si"]) {
+          const res = await api.request("GET", C(`/reports/sire?${query}`));
+          expect(res.status, query).toBe(400);
+        }
+      });
+
+      it("cada libro exige el permiso de su registro", async () => {
+        const billing = await api.createUser("caja-sire@aysunat.test");
+        await api.request("POST", C("/members"), { email: billing.email, role: "BILLING" });
+        expect((await api.as(billing).request("GET", C(`/reports/sire?book=rvie&period=${PERIOD}`))).status).toBe(200);
+        expect((await api.as(billing).request("GET", C(`/reports/sire?book=rce&period=${PERIOD}`))).status).toBe(403);
+        const outsider = await api.createUser("ajeno-sire@aysunat.test");
+        const res = await api.as(outsider).request("GET", C(`/reports/sire?book=rce&period=${PERIOD}`));
+        expect(res.status).toBe(404);
+        expect(res.json.error.code).toBe("COMPANY_NOT_FOUND");
+      });
+    });
+
     it("descarga XML, ZIP, CDR, PDF y ticket de un comprobante", async () => {
       const { cpeId } = await emit(invoice());
       const xml = await api.download(C(`/cpe/${cpeId}/files/xml`));

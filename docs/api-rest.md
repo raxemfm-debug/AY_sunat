@@ -386,6 +386,7 @@ Todos los reportes son por período (`period=AAAA-MM`) y por empresa. Cada ruta 
 |---|---|---|---|
 | GET | `/api/companies/:id/reports/sales?period=` | `cpe:read` | `json` (por defecto), `csv`, `rvie` (ZIP con el TXT) |
 | GET | `/api/companies/:id/reports/purchases?period=` | `purchases:read` | `json`, `csv`, `rce` (ZIP con el TXT) |
+| GET | `/api/companies/:id/reports/sire?book=rvie\|rce&period=` | `cpe:read` (RVIE), `purchases:read` (RCE) | JSON: vista previa del TXT de SIRE |
 | GET | `/api/companies/:id/reports/pdt621?period=` | `accounting:read` | `json`, `csv` (casillas) |
 | GET | `/api/companies/:id/reports/journal?period=` | `accounting:read` | CSV del Libro Diario |
 | GET | `/api/companies/:id/reports/general-ledger?period=` | `accounting:read` | CSV del Libro Mayor |
@@ -421,6 +422,12 @@ Dos ajustes quedan abiertos hasta probarlos en SIRE con una propuesta real:
 | Campos del RCE | `SIRE_RCE_FIELD_COUNT=41` | `&rceFields=37` |
 
 `npm run doctor` muestra el formato activo. Valores distintos responden `400 INVALID_INPUT`.
+
+**Vista previa** (`GET /reports/sire`): acepta los mismos ajustes por descarga y usa el mismo generador que el ZIP.
+Devuelve `zipFileName` y `fileName` (el TXT), `hasInformation`, `lineCount`, `fieldCount`, `fieldLabels`, `txtOptions` y
+`serverDefaults`, `totals` (en soles), los comprobantes que no van (`left`), `pendingSunat`/`voided` (RVIE), `warnings`
+y hasta 500 líneas con sus `fields` y la línea `raw` del TXT (`truncated: true` si hay más). Si hay comprobantes
+repetidos trae `blocked` con el motivo, y la descarga RVIE/RCE responde `409 SIRE_DUPLICATES`.
 
 #### Preliquidación 621
 
