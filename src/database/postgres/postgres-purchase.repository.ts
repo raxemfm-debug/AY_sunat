@@ -187,6 +187,22 @@ export class PostgresPurchaseRepository implements IPurchaseRepository {
     return result.rows[0] ? mapSupplier(result.rows[0]) : null;
   }
 
+  async listSuppliers(companyRuc: string, { search = '', limit = 20 }: { search?: string; limit?: number } = {}): Promise<SupplierProfile[]> {
+    const needle = search.trim();
+    // El texto se escapa para que % y _ se busquen literalmente.
+    const escaped = needle.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const result = await this.pool.query<SupplierRow>(
+      `SELECT doc_type, doc_number, name, trade_name, is_habido, is_active, address, email
+         FROM private.purchase_suppliers
+        WHERE company_ruc = $1
+          AND ($2::text = '' OR doc_number LIKE $3 OR name ILIKE $4 OR trade_name ILIKE $4)
+        ORDER BY name, doc_number
+        LIMIT $5`,
+      [companyRuc, needle, `${escaped}%`, `%${escaped}%`, limit],
+    );
+    return result.rows.map(mapSupplier);
+  }
+
   async save(record: PurchaseDocumentRecord): Promise<PurchaseDocumentRecord> {
     // El id en memoria usa Date.now(); en base de datos se usa un UUID para evitar colisiones.
     const id = `purch-${randomUUID()}`;

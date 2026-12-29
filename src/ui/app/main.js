@@ -8,6 +8,7 @@ import { renderEmission } from "./emission.js";
 import { renderDocuments } from "./documents.js";
 import { renderSunatQueue } from "./sunat-queue.js";
 import { renderDailySummaries } from "./daily-summaries.js";
+import { renderPurchases } from "./purchases.js";
 import { renderCredentialsSettings } from "./credentials-settings.js";
 import { renderMembersSettings } from "./members-settings.js";
 import { clear, h } from "./dom.js";
@@ -443,6 +444,16 @@ async function render() {
     const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, found.rest ? "Cargando el comprobante…" : "Cargando comprobantes…")));
     main.append(holder);
     return renderDocuments(holder, {
+      company,
+      rest: found.rest,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
+  }
+  if (found.item.id === "registro-compras") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando compras…")));
+    main.append(holder);
+    return renderPurchases(holder, {
       company,
       rest: found.rest,
       onDirtyChange: setUnsaved,

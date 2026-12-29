@@ -15,6 +15,8 @@ export class DuplicatePurchaseError extends Error {
 export interface IPurchaseRepository {
   upsertSupplier(companyRuc: string, supplier: SupplierProfile): Promise<SupplierProfile>;
   getSupplier(companyRuc: string, docNumber: string): Promise<SupplierProfile | null>;
+  /** Proveedores de la empresa por nombre o número de documento (para autocompletar), ordenados por nombre. */
+  listSuppliers(companyRuc: string, options?: { search?: string; limit?: number }): Promise<SupplierProfile[]>;
   /** Guarda el comprobante calculado con sus ítems. Lanza DuplicatePurchaseError si el CAR ya existe. */
   save(record: PurchaseDocumentRecord): Promise<PurchaseDocumentRecord>;
   findByCar(companyRuc: string, car: string): Promise<PurchaseDocumentRecord | null>;
@@ -43,6 +45,18 @@ export class MemoryPurchaseRepository implements IPurchaseRepository {
   async getSupplier(companyRuc: string, docNumber: string): Promise<SupplierProfile | null> {
     const supplier = this.suppliers.get(`${companyRuc}:${docNumber}`);
     return supplier ? clone(supplier) : null;
+  }
+
+  async listSuppliers(companyRuc: string, { search = "", limit = 20 }: { search?: string; limit?: number } = {}): Promise<SupplierProfile[]> {
+    const needle = search.trim().toLocaleUpperCase("es-PE");
+    return Array.from(this.suppliers.entries())
+      .filter(([key]) => key.startsWith(`${companyRuc}:`))
+      .map(([, supplier]) => supplier)
+      .filter((s) => !needle || s.docNumber.startsWith(needle) || s.name.toLocaleUpperCase("es-PE").includes(needle)
+        || (s.tradeName ?? "").toLocaleUpperCase("es-PE").includes(needle))
+      .sort((a, b) => a.name.localeCompare(b.name, "es") || a.docNumber.localeCompare(b.docNumber))
+      .slice(0, limit)
+      .map(clone);
   }
 
   async save(record: PurchaseDocumentRecord): Promise<PurchaseDocumentRecord> {
