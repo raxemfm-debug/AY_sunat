@@ -10,6 +10,7 @@ import { renderSunatQueue } from "./sunat-queue.js";
 import { renderDailySummaries } from "./daily-summaries.js";
 import { renderPurchases } from "./purchases.js";
 import { renderSire } from "./sire.js";
+import { renderAccountingBooks } from "./accounting-books.js";
 import { renderCredentialsSettings } from "./credentials-settings.js";
 import { renderMembersSettings } from "./members-settings.js";
 import { clear, h } from "./dom.js";
@@ -465,6 +466,16 @@ async function render() {
     const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando la revisión del archivo SIRE…")));
     main.append(holder);
     return renderSire(holder, { company, rest: found.rest, isCurrent: () => token === renderToken });
+  }
+  if (found.item.id === "libros") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando los libros contables…")));
+    main.append(holder);
+    return renderAccountingBooks(holder, {
+      company,
+      rest: found.rest,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
   }
   if (found.item.id === "envios") {
     const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando la cola de envío…")));

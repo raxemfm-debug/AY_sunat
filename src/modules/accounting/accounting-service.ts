@@ -280,7 +280,8 @@ export class AccountingService {
    * Genera el Libro Mayor (General Ledger) agrupando movimientos por cuenta contable
    */
   public generateGeneralLedger(companyId: string, period: string): GeneralLedger {
-    const periodEntries = this.getJournalEntries(companyId, period).sort(
+    // Solo lo contabilizado: un borrador o un asiento pendiente aún no mueve el Mayor ni el Balance.
+    const periodEntries = this.getJournalEntries(companyId, period).filter(isPosted).sort(
       (a, b) => a.entryNumber - b.entryNumber
     );
 
@@ -1331,4 +1332,9 @@ export class AccountingService {
     return lines.join("\n");
   }
 
+}
+
+/** Asientos antiguos sin estado se tratan como contabilizados. */
+export function isPosted(entry: Pick<JournalEntry, "status">): boolean {
+  return (entry.status ?? "POSTED") === "POSTED";
 }
