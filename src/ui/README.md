@@ -33,6 +33,8 @@ npm run api:dev
 | `app/voidings-form.js` | Reglas de la baja: destino RA/RC, plazo, motivo, lotes que se generarán, avisos y armado del pedido |
 | `app/purchases-form.js` | Reglas de Compras › Registro: documento del proveedor por comprobante, series, fechas y período, notas con comprobante modificado, detracción, ítems, filtros y cuerpo para la API |
 | `app/purchases.js` | Pantalla del registro de compras: mes con totales en soles, detalle con estado en SIRE y registro con vista previa, aviso de duplicado y confirmación |
+| `app/sire-form.js` | Reglas de Compras › SIRE: libros según permiso, consulta de vista previa y descarga con el mismo formato, bloqueo y confirmación de avisos, campos numerados y búsqueda |
+| `app/sire.js` | Pantalla SIRE: libro RVIE o RCE, período, formato del TXT, nombre del archivo, totales, avisos, descarga del ZIP y cada línea campo por campo |
 | `app/sunat-queue.js` | Pantalla de Envíos a SUNAT: estado de la cola, por enviar, trabajos, reintento y consulta de ticket |
 | `app/api.js` | Cliente de la API con la sesión (`Authorization: Bearer`) |
 | `app/dom.js` | Creación de nodos sin `innerHTML` |
@@ -44,7 +46,7 @@ npm run api:dev
 | --- | --- |
 | General | Inicio (`company:read`) |
 | Ventas | Emitir comprobante (`cpe:emit`), Comprobantes, Envíos a SUNAT, Resúmenes y bajas (`cpe:read`) |
-| Compras | Registro de compras, SIRE RVIE/RCE (`purchases:read`) |
+| Compras | Registro de compras (`purchases:read`), SIRE RVIE/RCE (RVIE con `cpe:read`, RCE con `purchases:read`) |
 | Contabilidad | Libros (`accounting:read`), Cierre mensual (`accounting:close_period`), Cierre anual (`accounting:annual_close`) |
 | Reportes | Reportes y descargas (`cpe:read`, `purchases:read` o `accounting:read`), Preliquidación 621 (`accounting:read`) |
 | Configuración | Empresa e Impresión (`company:read`), Series (`series:read`), Certificado y Clave SOL (`credentials:read`), Usuarios (`members:read`) |
@@ -175,6 +177,21 @@ Requiere `purchases:read` (titular, administrador, contador y consulta). Ruta: `
 - La vista previa (`POST /purchases/preview`) calcula IGV, total y crédito fiscal sin guardar, explica por qué no hay
   crédito (bancarización, detracción sin depósito, antigüedad) y avisa si el comprobante ya está registrado; en ese
   caso no deja registrar. Registrar pide confirmación y permite seguir con otra compra del mismo mes.
+
+## Compras › SIRE (RVIE / RCE)
+
+Rutas: `compras/sire` (abre el primer libro permitido), `compras/sire/rvie` (requiere `cpe:read`) y `compras/sire/rce`
+(requiere `purchases:read`). Cada rol ve solo los libros que puede leer.
+
+- **Vista previa** (`GET /reports/sire?book=&period=`): el mismo generador que arma el ZIP. Muestra el nombre del ZIP y
+  del TXT, líneas, campos por línea, totales del registro en soles, los comprobantes que no van (borradores y rechazados
+  en ventas; excluidos de SIRE en compras) y los avisos. Cada línea se abre para ver sus campos numerados con su nombre
+  de la plantilla y la línea tal como va en el TXT. Se muestran hasta 500 líneas; la descarga lleva todas.
+- **Formato del TXT**: palote final y, en el RCE, 37 o 41 campos. Por defecto se usa lo de `.env`; un cambio vale para
+  esa descarga (y la sesión del navegador) y se avisa que difiere del servidor. «Usar lo del servidor» lo restablece.
+- **Descarga**: con avisos hay que marcar «Revisé las advertencias»; con comprobantes repetidos no se puede descargar.
+  El ZIP se carga en SIRE con «Reemplazar propuesta»: AYSunat no envía nada a SIRE ni cambia la propuesta.
+- Un período sin comprobantes descarga el archivo vacío con el indicador «sin información» en el nombre.
 
 ## Seguridad
 

@@ -405,3 +405,44 @@ details.card.help-details > summary { list-style-position: inside; }
 .label-spacer { display: block; min-height: 1.2em; }
 @media (max-width: 1100px) { .purchase-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .purchase-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Compras › SIRE (RVIE / RCE) */
+.sire-page [hidden] { display: none !important; }
+.sire-page .segmented a.segment { text-decoration: none; display: inline-block; }
+.sire-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; }
+.sire-options .field { margin: 0; min-width: 220px; }
+.sire-options .check-inline { margin-bottom: 10px; }
+.sire-file { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 4px 0 12px; }
+.sire-file dt { color: var(--muted); font-size: .88rem; }
+.sire-file dd { margin: 0; overflow-wrap: anywhere; }
+.sire-lines-head, .sire-line > summary { display: grid; grid-template-columns: minmax(150px, 1.2fr) 100px minmax(0, 2fr) 140px 70px; gap: 10px; align-items: center; }
+.sire-lines-head { padding: 8px 12px; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); }
+.sire-lines { list-style: none; margin: 0; padding: 0; }
+.sire-lines > li { border-bottom: 1px solid var(--border); }
+.sire-line > summary { padding: 10px 12px; cursor: pointer; list-style: none; }
+.sire-line > summary::-webkit-details-marker { display: none; }
+.sire-line > summary:hover { background: var(--bg); }
+.sire-line > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.sire-line .cell-pill { display: inline-block; margin-top: 4px; }
+.sire-line-party { min-width: 0; overflow-wrap: anywhere; }
+.sire-line-toggle { justify-self: end; color: var(--primary); font-weight: 650; }
+.sire-line-toggle::after { content: " ▸"; }
+.sire-line[open] .sire-line-toggle::after { content: " ▾"; }
+.sire-line[open] > summary { background: var(--bg); }
+.sire-fields { padding: 10px 12px 14px; background: var(--bg); }
+.sire-field-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; }
+.sire-field-list li { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); column-gap: 6px; padding: 4px 0; border-bottom: 1px dashed var(--border); font-size: .88rem; }
+.sire-field-no { color: var(--muted); text-align: right; grid-row: span 2; }
+.sire-field-label { color: var(--muted); }
+.sire-field-value { overflow-wrap: anywhere; font-weight: 600; }
+.sire-field-list li.empty .sire-field-value { color: var(--muted); font-weight: 400; font-style: italic; }
+.sire-raw { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 0; font-size: .8rem; }
+@media (max-width: 760px) {
+  .sire-lines-head { display: none; }
+  .sire-line > summary { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "doc total" "party party" "date toggle"; gap: 4px 10px; }
+  .sire-line-doc { grid-area: doc; } .sire-line-total { grid-area: total; } .sire-line-party { grid-area: party; }
+  .sire-line-date { grid-area: date; color: var(--muted); font-size: .88rem; } .sire-line-toggle { grid-area: toggle; }
+}
+@media (max-width: 640px) { .sire-field-list { grid-template-columns: 1fr; } .sire-file { grid-template-columns: 1fr; } .sire-file dt { margin-top: 6px; } }
+.sire-line-total, .sire-lines-head .num { text-align: right; }
+.form-actions.sire-download { position: static; background: none; padding: 12px 0 4px; }

@@ -11,9 +11,11 @@ import { CpePrintService } from "../printing/pdf-renderer.js";
 import type { CompanyBranding } from "../printing/types.js";
 import { calculatePdt621 } from "../pdt621/pdt621-calculator.js";
 import type { Pdt621Input, Pdt621Result } from "../pdt621/types.js";
-import { generateRvieExport } from "../sire/rvie-generator.js";
+import { buildSireFileName, generateRvieExport } from "../sire/rvie-generator.js";
 import { generateRceExport } from "../sire/rce-generator.js";
 import { resolveSireTxtOptions, type SireTxtOptions } from "../sire/txt-format.js";
+import { RCE_FIELD_LABELS, RVIE_FIELD_LABELS } from "../sire/field-labels.js";
+import type { SireBookCode, SireExportResult } from "../sire/types.js";
 import { buildSalesRegister, periodRange, salesToRvieLines, type SalesRegister } from "./sales-register.js";
 import { buildPurchaseRegister, purchasesToRceLines, type PurchaseRegister } from "./purchase-register.js";
 import { cpeBaseName, printableFromStored, saleFromStoredCpe } from "./cpe-files.js";
@@ -38,7 +40,8 @@ export type ReportErrorCode =
   | "CDR_NOT_AVAILABLE"
   | "CPE_NOT_SIGNED"
   | "ARCHIVE_TOO_LARGE"
-  | "PDT621_NOT_APPLICABLE";
+  | "PDT621_NOT_APPLICABLE"
+  | "SIRE_DUPLICATES";
 
 export class ReportError extends Error {
   constructor(public readonly code: ReportErrorCode, message: string) {
@@ -109,6 +112,81 @@ export interface DashboardAccess {
 
 const pad8 = (n: number | string) => String(n).padStart(8, "0");
 
+export type SireBook = "rvie" | "rce";
+export const SIRE_BOOKS: readonly SireBook[] = ["rvie", "rce"];
+/** Líneas que trae la vista previa; el archivo siempre lleva todas. */
+export const SIRE_PREVIEW_MAX_LINES = 500;
+
+export interface SirePreviewLine {
+  /** Número completo, p. ej. F001-00000025. */
+  ref: string;
+  docType: string;
+  issueDate: string;
+  counterpartDocType: string;
+  counterpartDocNumber: string;
+  counterpartName: string;
+  currency: string;
+  total: string;
+  /** RVIE: VALIDO, PENDIENTE_SUNAT o ANULADO. RCE: estado en SIRE. */
+  state: string;
+  /** Los campos tal como van en el TXT, en orden (sin el palote final). */
+  fields: string[];
+  /** La línea completa del TXT. */
+  raw: string;
+}
+
+/** Revisión del TXT de reemplazo antes de descargarlo. */
+export interface SirePreview {
+  book: SireBook;
+  bookCode: string;
+  bookName: string;
+  period: string;
+  fileName: string;
+  zipFileName: string;
+  /** false: período sin comprobantes; el nombre lleva el indicador 0 y el TXT va vacío. */
+  hasInformation: boolean;
+  lineCount: number;
+  fieldCount: number;
+  fieldLabels: readonly string[];
+  /** Opciones con que se armó esta vista y las que usa el servidor si no se piden. */
+  txtOptions: SireTxtOptions;
+  serverDefaults: SireTxtOptions;
+  /** Totales del registro en soles (como en Reportes). */
+  totals: Record<string, string | number>;
+  /** Comprobantes del período que no van en el archivo. */
+  left: { count: number; reason: string };
+  /** RVIE: comprobantes sin respuesta de SUNAT (van en el archivo) y anulados (van en cero). */
+  pendingSunat?: number;
+  voided?: number;
+  warnings: string[];
+  /** Mensaje si el archivo no se puede generar (comprobantes repetidos). */
+  blocked?: string;
+  lines: SirePreviewLine[];
+  truncated: boolean;
+}
+
+/** Los generadores avisan de repetidos con un Error genérico: se convierte en un error de reporte. */
+async function guardDuplicates(run: () => Promise<SireExportResult>): Promise<SireExportResult> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Comprobante duplicado")) {
+      throw new ReportError("SIRE_DUPLICATES", error.message);
+    }
+    throw error;
+  }
+}
+
+function splitTxtLines(result: SireExportResult): string[] {
+  return result.txtContent.split("\r\n").filter((line) => line !== "");
+}
+
+function lineFields(raw: string, options: SireTxtOptions): string[] {
+  const fields = raw.split("|");
+  if (options.trailingSeparator) fields.pop();
+  return fields;
+}
+
 export interface ReportSettings {
   /** Formato por defecto de los TXT de SIRE (palote final, 37 o 41 campos en el RCE). */
   sireTxt?: Partial<SireTxtOptions>;
@@ -177,7 +255,7 @@ export class ReportsService {
    */
   async rvieFile(company: CompanyEntity, period: string, txt: Partial<SireTxtOptions> = {}): Promise<FileDownload> {
     const register = await this.salesRegister(company, period);
-    const result = await generateRvieExport(company.ruc, period, salesToRvieLines(register, company), { ...this.sireTxt, ...txt, zip: true });
+    const result = await guardDuplicates(() => generateRvieExport(company.ruc, period, salesToRvieLines(register, company), { ...this.sireTxt, ...txt, zip: true }));
     return { body: Buffer.from(result.zipBuffer!), contentType: "application/zip", fileName: result.zipFileName! };
   }
 
@@ -187,8 +265,88 @@ export class ReportsService {
    */
   async rceFile(company: CompanyEntity, period: string, txt: Partial<SireTxtOptions> = {}): Promise<FileDownload> {
     const register = await this.purchaseRegister(company, period);
-    const result = await generateRceExport(company.ruc, period, purchasesToRceLines(register, company), { ...this.sireTxt, ...txt, zip: true });
+    const result = await guardDuplicates(() => generateRceExport(company.ruc, period, purchasesToRceLines(register, company), { ...this.sireTxt, ...txt, zip: true }));
     return { body: Buffer.from(result.zipBuffer!), contentType: "application/zip", fileName: result.zipFileName! };
+  }
+
+  /**
+   * Revisión del TXT de SIRE del período: nombre del archivo, líneas con sus campos, totales,
+   * comprobantes que quedan fuera y advertencias. Arma lo mismo que la descarga, sin el ZIP.
+   */
+  async sirePreview(company: CompanyEntity, book: SireBook, period: string, txt: Partial<SireTxtOptions> = {}): Promise<SirePreview> {
+    const options = resolveSireTxtOptions({ ...this.sireTxt, ...txt });
+    const shared = { period, txtOptions: options, serverDefaults: { ...this.sireTxt } };
+    if (book === "rvie") {
+      const register = await this.salesRegister(company, period);
+      const base = {
+        ...shared,
+        book, bookCode: "140400", bookName: "Registro de Ventas e Ingresos Electrónico (RVIE)",
+        fieldCount: RVIE_FIELD_LABELS.length, fieldLabels: RVIE_FIELD_LABELS,
+        totals: { ...register.totals },
+        left: { count: register.excluded, reason: "borradores o rechazados por SUNAT" },
+        pendingSunat: register.pendingSunat,
+        voided: register.voided,
+      };
+      return this.previewFrom(base, register.warnings, () => generateRvieExport(company.ruc, period, salesToRvieLines(register, company), { ...options, zip: false }),
+        register.rows.map((r) => ({
+          ref: `${r.series}-${pad8(r.correlative)}`, docType: r.cpeType, issueDate: r.issueDate,
+          counterpartDocType: r.clientDocType, counterpartDocNumber: r.clientDocNumber, counterpartName: r.clientName,
+          currency: r.currency, total: r.total, state: r.state,
+        })), company.ruc);
+    }
+    const register = await this.purchaseRegister(company, period);
+    const rows = register.rows.filter((r) => r.sireStatus !== "EXCLUIDO");
+    const labels = options.rceFieldCount === 37 ? RCE_FIELD_LABELS.slice(0, 37) : RCE_FIELD_LABELS;
+    const base = {
+      ...shared,
+      book, bookCode: "080400", bookName: "Registro de Compras Electrónico (RCE)",
+      fieldCount: labels.length, fieldLabels: labels,
+      totals: { ...register.totals },
+      left: { count: register.excludedFromSire, reason: "marcadas como excluidas de SIRE" },
+    };
+    return this.previewFrom(base, register.warnings, () => generateRceExport(company.ruc, period, purchasesToRceLines(register, company), { ...options, zip: false }),
+      rows.map((r) => ({
+        ref: `${r.series}-${r.correlative}`, docType: r.docType, issueDate: r.issueDate,
+        counterpartDocType: r.supplierDocType, counterpartDocNumber: r.supplierDocNumber, counterpartName: r.supplierName,
+        currency: r.currency, total: r.total, state: r.sireStatus,
+      })), company.ruc);
+  }
+
+  private async previewFrom(
+    base: Omit<SirePreview, "fileName" | "zipFileName" | "hasInformation" | "lineCount" | "warnings" | "blocked" | "lines" | "truncated">,
+    registerWarnings: readonly string[],
+    generate: () => Promise<SireExportResult>,
+    rows: Omit<SirePreviewLine, "fields" | "raw">[],
+    ruc: string,
+  ): Promise<SirePreview> {
+    const [year, month] = base.period.split("-");
+    const hasInformation = rows.length > 0;
+    const name = (extension: "txt" | "zip") =>
+      buildSireFileName({ ruc, year, month, bookCode: base.bookCode as SireBookCode, hasInformation, extension });
+    let result: SireExportResult;
+    try {
+      result = await guardDuplicates(generate);
+    } catch (error) {
+      if (!(error instanceof ReportError)) throw error;
+      return {
+        ...base, fileName: name("txt"), zipFileName: name("zip"), hasInformation, lineCount: rows.length,
+        warnings: [...registerWarnings], blocked: error.message, lines: [], truncated: false,
+      };
+    }
+    const raws = splitTxtLines(result);
+    const shown = Math.min(raws.length, SIRE_PREVIEW_MAX_LINES);
+    const lines: SirePreviewLine[] = [];
+    for (let i = 0; i < shown; i++) lines.push({ ...rows[i], raw: raws[i], fields: lineFields(raws[i], base.txtOptions) });
+    return {
+      ...base,
+      fileName: result.fileName,
+      zipFileName: name("zip"),
+      hasInformation,
+      lineCount: result.lineCount,
+      warnings: [...new Set([...registerWarnings, ...(result.warnings ?? [])])],
+      lines,
+      truncated: raws.length > shown,
+    };
   }
 
   // ---------- Preliquidación 621 ----------

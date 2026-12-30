@@ -260,6 +260,7 @@ const REPORT_STATUS: Record<ReportErrorCode, number> = {
   CPE_NOT_SIGNED: 409,
   ARCHIVE_TOO_LARGE: 422,
   PDT621_NOT_APPLICABLE: 422,
+  SIRE_DUPLICATES: 409,
 };
 
 const CONTEXT_STATUS: Record<SunatContextErrorCode, number> = {
