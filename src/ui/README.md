@@ -35,6 +35,8 @@ npm run api:dev
 | `app/purchases.js` | Pantalla del registro de compras: mes con totales en soles, detalle con estado en SIRE y registro con vista previa, aviso de duplicado y confirmación |
 | `app/sire-form.js` | Reglas de Compras › SIRE: libros según permiso, consulta de vista previa y descarga con el mismo formato, bloqueo y confirmación de avisos, campos numerados y búsqueda |
 | `app/sire.js` | Pantalla SIRE: libro RVIE o RCE, período, formato del TXT, nombre del archivo, totales, avisos, descarga del ZIP y cada línea campo por campo |
+| `app/accounting-form.js` | Reglas de Contabilidad › Libros: subrutas, estado de cada asiento, importes en céntimos, búsqueda, totales del Diario y validación del asiento manual (partida doble, fecha en el período, cuentas que admiten movimiento) |
+| `app/accounting-books.js` | Pantalla de libros contables: Libro Diario con contabilizar borradores, Libro Mayor por cuenta con saldo acumulado, Balance de Comprobación, CSV y registro de asientos manuales |
 | `app/sunat-queue.js` | Pantalla de Envíos a SUNAT: estado de la cola, por enviar, trabajos, reintento y consulta de ticket |
 | `app/api.js` | Cliente de la API con la sesión (`Authorization: Bearer`) |
 | `app/dom.js` | Creación de nodos sin `innerHTML` |
@@ -192,6 +194,26 @@ Rutas: `compras/sire` (abre el primer libro permitido), `compras/sire/rvie` (req
 - **Descarga**: con avisos hay que marcar «Revisé las advertencias»; con comprobantes repetidos no se puede descargar.
   El ZIP se carga en SIRE con «Reemplazar propuesta»: AYSunat no envía nada a SIRE ni cambia la propuesta.
 - Un período sin comprobantes descarga el archivo vacío con el indicador «sin información» en el nombre.
+
+## Contabilidad › Libros contables
+
+Rutas: `contabilidad/libros` (Diario), `contabilidad/libros/mayor`, `contabilidad/libros/balance` y
+`contabilidad/libros/diario/nuevo` (registrar asiento, requiere `accounting:write`). Leer requiere `accounting:read`.
+
+- **Período**: selector de mes con su estado (abierto o cerrado). En un período cerrado no se registran asientos ni se
+  contabilizan borradores; se reabre en Cierre mensual.
+- **Libro Diario**: asientos en orden con número, fecha, glosa, estado e importe; búsqueda por glosa, cuenta, número o
+  documento y filtro por estado. Cada asiento se abre para ver sus cuentas al Debe y al Haber. Los borradores y
+  pendientes se ven aquí, se avisan, y quien puede escribir los contabiliza (con confirmación).
+- **Libro Mayor**: cuentas con movimiento, Debe, Haber y saldo; cada cuenta se abre con sus movimientos y el saldo
+  acumulado (D deudor, A acreedor). Solo cuenta lo contabilizado.
+- **Balance de Comprobación**: sumas y saldos por cuenta, totales y si cuadra. Solo cuenta lo contabilizado.
+- **CSV**: cada vista descarga su CSV de `/reports/journal`, `/reports/general-ledger` o `/reports/trial-balance`.
+- **Registrar asiento**: período, fecha (dentro del período), glosa y líneas con cuenta PCGE (sugerencias del catálogo
+  inicial), denominación, glosa y documento opcionales, Debe o Haber. Totales y diferencia en vivo; no deja enviar si
+  no cuadra, si una cuenta agrupa (p. ej. `40`) o si una cuenta fuera del catálogo no tiene denominación. Se elige
+  contabilizar o guardar como borrador y se confirma: un asiento contabilizado no se edita ni se borra.
+- Importes en soles. Los asientos no se generan solos desde ventas o compras: se registran aquí o por la API.
 
 ## Seguridad
 

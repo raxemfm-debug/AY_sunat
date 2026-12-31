@@ -1,4 +1,5 @@
 import type { CreateJournalEntryInput, OriginDocumentType } from "../../modules/accounting/types.js";
+import { PCGE_ACCOUNTS } from "../../modules/accounting/pcge-catalog.js";
 import type { ApiServices } from "../app-services.js";
 import {
   ApiError,
@@ -39,10 +40,15 @@ function parseLine(line: JsonObject) {
 
 export function parseJournalEntry(companyId: string, body: JsonObject): CreateJournalEntryInput {
   const origin = optionalObject(body, "originDocument");
+  const accountingPeriod = requirePeriod(optionalString(body, "accountingPeriod", 7), "accountingPeriod");
+  const entryDate = requiredDate(body, "entryDate");
+  if (entryDate.slice(0, 7) !== accountingPeriod) {
+    throw new ApiError(400, "INVALID_INPUT", `La fecha del asiento (${entryDate}) debe estar dentro del período ${accountingPeriod}.`);
+  }
   return {
     companyId, // siempre la empresa de la ruta
-    accountingPeriod: requirePeriod(optionalString(body, "accountingPeriod", 7), "accountingPeriod"),
-    entryDate: requiredDate(body, "entryDate"),
+    accountingPeriod,
+    entryDate,
     glosa: requiredString(body, "glosa", 500),
     currency: optionalEnum(body, "currency", ["PEN", "USD"] as const),
     exchangeRate: optionalAmount(body, "exchangeRate")?.toString(),
@@ -73,6 +79,16 @@ export function registerAccountingRoutes(router: Router, services: ApiServices):
       ? await accounting.registerDraftEntry(input)
       : await accounting.registerEntry(input);
     sendJson(response, 201, entry);
+  });
+
+  // Catálogo PCGE inicial para buscar cuentas al registrar un asiento. No es exhaustivo:
+  // se aceptan divisionarias que no estén aquí.
+  router.on("GET", "/api/companies/:companyId/accounting/accounts", async ({ response, params, user }) => {
+    await requireCompanyAccess(services, user, params.companyId, "accounting:read");
+    const data = Object.values(PCGE_ACCOUNTS)
+      .map(({ code, name, element, nature, level, isMoveable }) => ({ code, name, element, nature, level, isMoveable }))
+      .sort((a, b) => a.code.localeCompare(b.code));
+    sendJson(response, 200, { data });
   });
 
   router.on("GET", "/api/companies/:companyId/journal-entries", async ({ response, params, query, user }) => {

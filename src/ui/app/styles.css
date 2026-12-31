@@ -446,3 +446,69 @@ details.card.help-details > summary { list-style-position: inside; }
 @media (max-width: 640px) { .sire-field-list { grid-template-columns: 1fr; } .sire-file { grid-template-columns: 1fr; } .sire-file dt { margin-top: 6px; } }
 .sire-line-total, .sire-lines-head .num { text-align: right; }
 .form-actions.sire-download { position: static; background: none; padding: 12px 0 4px; }
+
+/* Contabilidad › Libros contables */
+.books-page [hidden] { display: none !important; }
+.books-page .segmented a.segment { text-decoration: none; display: inline-block; }
+.books-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.books-head .btn { text-decoration: none; }
+.purchase-stat.error strong { color: var(--err); }
+.books-page .purchase-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.books-entries-head, .books-entry > summary { display: grid; grid-template-columns: 52px 100px minmax(0, 1fr) 130px 130px; gap: 10px; align-items: center; }
+.books-entries-head { padding: 8px 12px; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); }
+.books-entries, .books-accounts { list-style: none; margin: 0; padding: 0; }
+.books-entries > li, .books-accounts > li { border-bottom: 1px solid var(--border); }
+.books-entry > summary, .books-account > summary { padding: 10px 12px; cursor: pointer; list-style: none; }
+.books-entry > summary::-webkit-details-marker, .books-account > summary::-webkit-details-marker { display: none; }
+.books-entry > summary:hover, .books-account > summary:hover, .books-entry[open] > summary, .books-account[open] > summary { background: var(--bg); }
+.books-entry > summary:focus-visible, .books-account > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.books-entry-glosa { min-width: 0; overflow-wrap: anywhere; }
+.books-entry-body { padding: 8px 12px 14px; background: var(--bg); }
+.books-entry-body .form-actions { position: static; background: none; padding: 10px 0 0; }
+.books-account > summary { display: grid; grid-template-columns: 90px minmax(0, 1fr) 120px 120px 140px; gap: 10px; align-items: center; }
+.books-account .table-scroll { margin: 0 12px 14px; background: var(--surface); }
+.books-entries-head .num, .books-entry .num, .books-account .num, .books-table .num { text-align: right; }
+.books-table { width: 100%; }
+.books-table td, .books-table th { vertical-align: top; }
+.books-table tfoot th, .books-table tfoot td { border-top: 2px solid var(--border); }
+.books-balance { min-width: 720px; }
+.books-entry-form .field-grid { grid-template-columns: repeat(2, minmax(0, 220px)); }
+.books-entry-form textarea { width: 100%; }
+.books-lines-set { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 12px 0; min-width: 0; }
+.books-lines-set .form-actions, .books-entry-form > .form-actions { position: static; background: none; padding: 8px 0 0; }
+.books-line { display: grid; grid-template-columns: 26px 130px minmax(0, 1fr) 120px 120px auto; grid-template-areas: "n acc name debit credit rm" ". glosa glosa ref ref ."; gap: 8px; align-items: start; padding: 8px 0; border-bottom: 1px dashed var(--border); }
+.books-line-n { grid-area: n; } .books-line-account { grid-area: acc; } .books-line-name { grid-area: name; } .books-line-glosa { grid-area: glosa; }
+.books-line-ref { grid-area: ref; } .books-line-debit { grid-area: debit; } .books-line-credit { grid-area: credit; } .books-line-remove { grid-area: rm; }
+.books-line .field { margin: 0; min-width: 0; }
+.books-line input { width: 100%; }
+.books-line input[readonly] { background: var(--bg); color: var(--muted); }
+.books-line-n { padding-top: 30px; color: var(--muted); font-weight: 700; text-align: right; }
+.books-line-remove { padding-top: 24px; }
+.books-line > .field-error { grid-column: 2 / -1; grid-row: 3; margin: 0; }
+.books-totals-list { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 4px 0 12px; justify-content: flex-end; }
+.books-totals-list > div { display: flex; gap: 8px; align-items: baseline; }
+.books-totals-list dt { color: var(--muted); }
+.books-totals-list dd { margin: 0; font-weight: 700; }
+.ok-text { color: var(--ok); }
+.books-confirm { margin-top: 14px; }
+.books-confirm .form-actions { position: static; background: none; padding: 6px 0 0; }
+@media (max-width: 1100px) {
+  .books-page .purchase-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .books-entries-head { display: none; }
+  .books-entry > summary { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "n date amount" "glosa glosa glosa" "status status status"; gap: 4px 10px; }
+  .books-entry > summary > :nth-child(1) { grid-area: n; } .books-entry > summary > :nth-child(2) { grid-area: date; color: var(--muted); }
+  .books-entry > summary > :nth-child(3) { grid-area: glosa; } .books-entry > summary > :nth-child(4) { grid-area: status; }
+  .books-entry > summary > :nth-child(5) { grid-area: amount; }
+  .books-account > summary { grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; }
+  .books-account > summary > :nth-child(3), .books-account > summary > :nth-child(4) { display: none; }
+  .books-account > summary > :nth-child(5) { grid-column: 1 / -1; text-align: left; }
+  .books-entry-form .field-grid { grid-template-columns: 1fr; }
+  .books-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "n rm" "acc acc" "name name" "debit credit" "glosa glosa" "ref ref"; }
+  .books-line-n { padding-top: 0; text-align: left; align-self: center; }
+  .books-line-remove { padding-top: 0; justify-self: end; }
+  .books-line > .field-error { grid-column: 1 / -1; grid-row: auto; }
+  .books-totals-list { justify-content: flex-start; }
+  .books-page .purchase-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

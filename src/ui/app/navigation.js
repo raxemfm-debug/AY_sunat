@@ -98,8 +98,8 @@ export const NAV_SECTIONS = [
         label: "Libros contables",
         path: "contabilidad/libros",
         permission: "accounting:read",
+        subpaths: true,
         summary: "Libro Diario, Mayor y Balance de Comprobación (PCGE).",
-        planned: ["Asientos por período", "Mayor por cuenta", "Balance de Comprobación"],
       },
       {
         id: "cierre-mensual",

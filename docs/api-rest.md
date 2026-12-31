@@ -252,14 +252,18 @@ no indica el comprobante que modifica (o este es posterior a la nota). La vista 
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
-| POST | `/api/companies/:companyId/journal-entries` | Asiento (`status: "DRAFT"` o `"PENDING"` para borrador) |
+| POST | `/api/companies/:companyId/journal-entries` | Asiento (`status: "DRAFT"` o `"PENDING"` para borrador). `entryDate` debe caer dentro de `accountingPeriod` (si no, 400) |
 | GET | `/api/companies/:companyId/journal-entries?period=YYYY-MM` | Libro Diario del período |
 | POST | `/api/companies/:companyId/journal-entries/:entryId/post` | Contabilizar borrador |
 | GET | `/api/companies/:companyId/periods/:period` | Estado del período |
 | POST | `/api/companies/:companyId/periods/:period/close` | Cierre mensual |
 | POST | `/api/companies/:companyId/periods/:period/reopen` | Reapertura (`reopenedBy`, `reason` obligatorios) |
-| GET | `/api/companies/:companyId/trial-balance?period=YYYY-MM` | Balance de comprobación |
-| GET | `/api/companies/:companyId/general-ledger?period=YYYY-MM` | Libro Mayor |
+| GET | `/api/companies/:companyId/trial-balance?period=YYYY-MM` | Balance de comprobación (solo asientos contabilizados) |
+| GET | `/api/companies/:companyId/general-ledger?period=YYYY-MM` | Libro Mayor (solo asientos contabilizados) |
+| GET | `/api/companies/:companyId/accounting/accounts` | Catálogo PCGE inicial (`code`, `name`, `element`, `nature`, `level`, `isMoveable`), con `accounting:read`. No es exhaustivo: se aceptan divisionarias que no estén aquí |
+
+El Libro Diario incluye borradores y pendientes con su `status`; el Mayor, el Balance y sus CSV cuentan solo los
+contabilizados (`POSTED`; un asiento antiguo sin estado se trata como contabilizado).
 | POST | `/api/accounting/annual-close/preview` / `confirm` | Cierre anual (sin cambios) |
 
 ## Resumen diario (RC) y comunicación de baja (RA)
