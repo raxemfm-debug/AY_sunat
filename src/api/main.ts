@@ -1,6 +1,7 @@
 import { AnnualCloseApplication } from "./accounting/annual-close.application.js";
 import { MemoryAnnualCloseRepository } from "./accounting/memory-annual-close.repository.js";
 import { PostgresAnnualCloseRepository } from "./accounting/postgres-annual-close.repository.js";
+import { MemoryAccountingLedgerRepository } from "../database/repositories/accounting-ledger.repository.js";
 import { consoleQueueLogger, createRuntimeFromEnv, required } from "./bootstrap.js";
 import { createApiServer } from "./http-server.js";
 import { parsePort } from "./config.js";
@@ -15,9 +16,12 @@ if (process.env.API_BEARER_TOKEN) {
   process.stderr.write("[api] API_BEARER_TOKEN ya no se usa: la API exige inicio de sesión por usuario. Quítalo de .env.\n");
 }
 
+// En memoria, el cierre anual trabaja sobre el mismo libro que el resto de la contabilidad.
 const annualCloseRepository = persistence.pool
   ? new PostgresAnnualCloseRepository(persistence.pool)
-  : new MemoryAnnualCloseRepository();
+  : persistence.ledger instanceof MemoryAccountingLedgerRepository
+    ? persistence.ledger
+    : new MemoryAnnualCloseRepository();
 const server = createApiServer({
   application: new AnnualCloseApplication(annualCloseRepository),
   services,

@@ -1,4 +1,10 @@
-import type { AccountingPeriodRecord, AccountingPeriodStatus, JournalEntry } from '../../modules/accounting/types.js';
+import type { AccountingPeriodRecord, AccountingPeriodStatus, AnnualCloseRecord, JournalEntry } from '../../modules/accounting/types.js';
+import {
+  ConcurrentAnnualCloseError,
+  type AnnualCloseRepository,
+  type AnnualCloseSnapshot,
+  type CommitAnnualCloseInput,
+} from '../../api/accounting/annual-close.repository.js';
 
 export interface AccountingLedgerSnapshot {
   entries: JournalEntry[];
@@ -51,11 +57,27 @@ export function closedYearMessage(companyId: string, fiscalYear: string): string
 
 const clone = <T>(value: T): T => structuredClone(value);
 
-/** Implementación en memoria con las mismas reglas que la de PostgreSQL. */
-export class MemoryAccountingLedgerRepository implements IAccountingLedgerRepository {
+/**
+ * Implementación en memoria con las mismas reglas que la de PostgreSQL. También sirve al cierre
+ * anual (AnnualCloseRepository) sobre los mismos asientos y períodos, como en PostgreSQL, con una
+ * revisión por ejercicio que sube con cada asiento, contabilización, cierre o reapertura mensual.
+ */
+export class MemoryAccountingLedgerRepository implements IAccountingLedgerRepository, AnnualCloseRepository {
   private readonly entries: JournalEntry[] = [];
   private readonly periods = new Map<string, AccountingPeriodRecord>();
   private readonly closedYears = new Set<string>();
+  private readonly revisions = new Map<string, number>();
+  private readonly annualCloses = new Map<string, AnnualCloseRecord>();
+
+  private bump(companyId: string, period: string): void {
+    const key = `${companyId}_${period.slice(0, 4)}`;
+    this.revisions.set(key, (this.revisions.get(key) ?? 0) + 1);
+    // Como en PostgreSQL, enero también cambia la revisión del ejercicio anterior (su apertura).
+    if (period.endsWith('-01')) {
+      const previous = `${companyId}_${Number(period.slice(0, 4)) - 1}`;
+      this.revisions.set(previous, (this.revisions.get(previous) ?? 0) + 1);
+    }
+  }
 
   /** Solo para pruebas y desarrollo: marca un ejercicio como cerrado. */
   markFiscalYearClosed(companyId: string, fiscalYear: string): void {
@@ -100,6 +122,7 @@ export class MemoryAccountingLedgerRepository implements IAccountingLedgerReposi
       throw new Error(`Ya existe un asiento contable con id ${saved.id}`);
     }
     this.entries.push(saved);
+    this.bump(saved.companyId, saved.accountingPeriod);
     return clone(saved);
   }
 
@@ -110,6 +133,7 @@ export class MemoryAccountingLedgerRepository implements IAccountingLedgerReposi
       throw new Error(`No se puede contabilizar el asiento: el período ${entry.accountingPeriod} ya se encuentra cerrado`);
     }
     entry.status = 'POSTED';
+    this.bump(companyId, entry.accountingPeriod);
     return clone(entry);
   }
 
@@ -130,10 +154,56 @@ export class MemoryAccountingLedgerRepository implements IAccountingLedgerReposi
       }
     }
     this.periods.set(key, clone(record));
+    this.bump(record.companyId, record.period);
     return clone(record);
   }
 
   async isFiscalYearClosed(companyId: string, fiscalYear: string): Promise<boolean> {
     return this.closedYears.has(`${companyId}_${fiscalYear}`);
+  }
+
+  // ---- Cierre anual (AnnualCloseRepository)
+
+  async loadSnapshot(companyId: string, fiscalYear: string): Promise<AnnualCloseSnapshot> {
+    const from = `${fiscalYear}-01`;
+    const to = `${Number(fiscalYear) + 1}-01`;
+    const inRange = (period: string) => period >= from && period <= to;
+    const record = this.annualCloses.get(`${companyId}_${fiscalYear}`);
+    return {
+      revision: this.revisions.get(`${companyId}_${fiscalYear}`) ?? 0,
+      fiscalYearStatus: this.closedYears.has(`${companyId}_${fiscalYear}`) ? 'CLOSED' : 'OPEN',
+      entries: this.entries
+        .filter((e) => e.companyId === companyId && inRange(e.accountingPeriod))
+        .sort((a, b) => a.accountingPeriod.localeCompare(b.accountingPeriod) || a.entryNumber - b.entryNumber)
+        .map(clone),
+      periods: Array.from(this.periods.values())
+        .filter((p) => p.companyId === companyId && inRange(p.period))
+        .sort((a, b) => a.period.localeCompare(b.period))
+        .map(clone),
+      closeRecord: record ? clone(record) : undefined,
+    };
+  }
+
+  async commitAnnualClose(input: CommitAnnualCloseInput): Promise<void> {
+    const key = `${input.companyId}_${input.fiscalYear}`;
+    const nextYear = String(Number(input.fiscalYear) + 1);
+    const opening = input.record.nextYearOpeningEntry;
+    if ((this.revisions.get(key) ?? 0) !== input.expectedRevision) throw new ConcurrentAnnualCloseError();
+    if (this.closedYears.has(key)) throw new ConcurrentAnnualCloseError('El ejercicio ya fue cerrado; actualiza la pantalla.');
+    if (opening && this.closedYears.has(`${input.companyId}_${nextYear}`)) {
+      throw new ConcurrentAnnualCloseError('El ejercicio siguiente ya está cerrado; no se puede registrar su apertura.');
+    }
+    const inserted = [...input.record.closingEntries, ...(opening ? [opening] : [])];
+    const taken = new Set(this.entries.map((e) => e.id));
+    const numbers = new Set(this.entries.map((e) => `${e.companyId}_${e.accountingPeriod}_${e.entryNumber}`));
+    if (inserted.some((e) => taken.has(e.id) || numbers.has(`${e.companyId}_${e.accountingPeriod}_${e.entryNumber}`))) {
+      throw new ConcurrentAnnualCloseError('Ya existe un asiento con ese identificador o correlativo; actualiza la pantalla.');
+    }
+    // Sin await entre la validación y la escritura: atómico dentro del proceso.
+    for (const entry of inserted) this.entries.push(clone(entry));
+    this.annualCloses.set(key, clone(input.record));
+    this.closedYears.add(key);
+    this.revisions.set(key, (this.revisions.get(key) ?? 0) + 1);
+    if (opening) this.bump(input.companyId, opening.accountingPeriod);
   }
 }

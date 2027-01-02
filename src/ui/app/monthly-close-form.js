@@ -97,7 +97,7 @@ export function closingChecklist(check, { allowEmpty = false } = {}) {
     },
   ];
   if (check.fiscalYearClosed) {
-    items.push({ id: "year", label: "El ejercicio está abierto", ok: false, detail: "El ejercicio ya está cerrado: reábrelo en Cierre anual para cambiar sus meses." });
+    items.push({ id: "year", label: "El ejercicio está abierto", ok: false, detail: "El ejercicio ya está cerrado en Cierre anual: sus meses ya no se cierran ni se reabren." });
   }
   return items;
 }

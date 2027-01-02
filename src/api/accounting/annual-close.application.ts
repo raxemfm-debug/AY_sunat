@@ -29,8 +29,30 @@ export class AnnualCloseApplicationError extends Error {
   }
 }
 
+export interface AnnualCloseStatusResponse {
+  companyId: string;
+  fiscalYear: string;
+  status: "OPEN" | "CLOSED";
+  revision: number;
+  /** Registro del cierre (asientos, balances antes y después, resultado) si el ejercicio está cerrado. */
+  record?: AnnualCloseRecord;
+}
+
 export class AnnualCloseApplication {
   constructor(private readonly repository: AnnualCloseRepository) {}
+
+  /** Estado del ejercicio: abierto, o cerrado con el registro completo del cierre. */
+  async status(companyId: string, fiscalYear: string): Promise<AnnualCloseStatusResponse> {
+    const snapshot = await this.repository.loadSnapshot(companyId, fiscalYear);
+    const closed = snapshot.fiscalYearStatus === "CLOSED";
+    return {
+      companyId,
+      fiscalYear,
+      status: closed ? "CLOSED" : "OPEN",
+      revision: snapshot.revision,
+      ...(closed && snapshot.closeRecord ? { record: snapshot.closeRecord } : {}),
+    };
+  }
 
   async preview(input: PreviewAnnualCloseInput): Promise<AnnualClosePreviewResponse> {
     const fiscalYear = String(input.fiscalYear);
