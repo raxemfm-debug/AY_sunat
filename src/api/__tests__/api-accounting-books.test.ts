@@ -111,14 +111,20 @@ for (const backend of backends) {
     it("un período cerrado rechaza asientos y no deja contabilizar sus borradores", async () => {
       const draft = await api.request("POST", C("/journal-entries"), purchaseEntry({ status: "DRAFT" }));
       await api.request("POST", C("/journal-entries"), entryBody());
+      // Con un borrador el mes no se cierra: quedaría sin poder contabilizarse.
+      const withDraft = await api.request("POST", C("/periods/2026-03/close"), {});
+      expect(withDraft.status).toBe(422);
+      expect(withDraft.json.error.message).toMatch(/por contabilizar/);
+      expect((await api.request("POST", C(`/journal-entries/${draft.json.id}/post`))).status).toBe(200);
       expect((await api.request("POST", C("/periods/2026-03/close"), {})).status).toBe(200);
       const period = await api.request("GET", C("/periods/2026-03"));
       expect(period.json.status).toBe("CLOSED");
       const blocked = await api.request("POST", C("/journal-entries"), entryBody());
       expect(blocked.status).toBe(409);
       expect(blocked.json.error.code).toBe("PERIOD_CLOSED");
-      const post = await api.request("POST", C(`/journal-entries/${draft.json.id}/post`));
-      expect(post.status).toBe(409);
+      // Un borrador que llega tarde a un mes cerrado no se puede registrar.
+      const late = await api.request("POST", C("/journal-entries"), purchaseEntry({ status: "DRAFT" }));
+      expect(late.status).toBe(409);
       // Un período sin registro responde abierto.
       expect((await api.request("GET", C("/periods/2026-04"))).json.status).toBe("OPEN");
     });

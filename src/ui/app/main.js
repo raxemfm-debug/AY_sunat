@@ -11,6 +11,7 @@ import { renderDailySummaries } from "./daily-summaries.js";
 import { renderPurchases } from "./purchases.js";
 import { renderSire } from "./sire.js";
 import { renderAccountingBooks } from "./accounting-books.js";
+import { renderMonthlyClose } from "./monthly-close.js";
 import { renderCredentialsSettings } from "./credentials-settings.js";
 import { renderMembersSettings } from "./members-settings.js";
 import { clear, h } from "./dom.js";
@@ -471,6 +472,16 @@ async function render() {
     const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando los libros contables…")));
     main.append(holder);
     return renderAccountingBooks(holder, {
+      company,
+      rest: found.rest,
+      onDirtyChange: setUnsaved,
+      isCurrent: () => token === renderToken,
+    });
+  }
+  if (found.item.id === "cierre-mensual") {
+    const holder = h("div", { "aria-busy": "true" }, h("section", { class: "card" }, h("p", { class: "muted" }, "Cargando el cierre mensual…")));
+    main.append(holder);
+    return renderMonthlyClose(holder, {
       company,
       rest: found.rest,
       onDirtyChange: setUnsaved,

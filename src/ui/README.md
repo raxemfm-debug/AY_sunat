@@ -215,6 +215,20 @@ Rutas: `contabilidad/libros` (Diario), `contabilidad/libros/mayor`, `contabilida
   contabilizar o guardar como borrador y se confirma: un asiento contabilizado no se edita ni se borra.
 - Importes en soles. Los asientos no se generan solos desde ventas o compras: se registran aquí o por la API.
 
+## Contabilidad › Cierre mensual
+
+Rutas: `contabilidad/cierre-mensual` (mes actual) y `contabilidad/cierre-mensual/AAAA-MM`. Requiere
+`accounting:close_period`; reabrir requiere `accounting:reopen_period`.
+
+- **Ejercicio**: selector de año, meses cerrados, meses abiertos con asientos y asientos por contabilizar. Los doce
+  meses se muestran como tarjetas con su estado (Cerrado, Por contabilizar, Abierto, Sin asientos).
+- **Revisión antes del cierre**: todos los asientos contabilizados, cada asiento cuadra, el Balance cuadra y el mes
+  tiene asientos. Los borradores y pendientes se listan con un enlace al Libro Diario de ese mes para contabilizarlos.
+  Un mes sin movimiento se cierra solo si se marca «cerrarlo vacío». Los meses anteriores abiertos se avisan sin bloquear.
+- **Cierre**: muestra el Balance de Comprobación que se guardará, notas opcionales y confirmación antes de cerrar.
+- **Mes cerrado**: fecha, usuario, asientos, totales, notas y el Balance guardado. La reapertura pide un motivo
+  (mínimo 5 caracteres) y confirmación; queda registrado quién reabrió y por qué. Con el ejercicio cerrado no se reabre.
+
 ## Seguridad
 
 - El token de sesión se guarda en `sessionStorage` (se borra al cerrar la pestaña). Una respuesta 401 cierra la sesión local.

@@ -106,8 +106,8 @@ export const NAV_SECTIONS = [
         label: "Cierre mensual",
         path: "contabilidad/cierre-mensual",
         permission: "accounting:close_period",
+        subpaths: true,
         summary: "Cierre y reapertura de períodos.",
-        planned: ["Validación de asientos balanceados", "Cierre con snapshot", "Reapertura justificada"],
       },
       {
         id: "cierre-anual",

@@ -203,7 +203,34 @@ export interface PeriodValidationResult {
     totalDebit: string;
     totalCredit: string;
   }>;
+  /** Asientos en borrador o pendientes: bloquean el cierre porque no entran al Mayor ni al Balance. */
+  pendingEntries: Array<{
+    entryId: string;
+    entryNumber: number;
+    entryDate: string;
+    glosa: string;
+    status: string;
+    totalDebit: string;
+  }>;
+  /** Avisos que no impiden cerrar (p. ej. meses anteriores del ejercicio todavía abiertos). */
+  warnings: string[];
   errors: string[];
+}
+
+/** Resumen de un mes del ejercicio para la pantalla de cierre mensual. */
+export interface AccountingPeriodSummary {
+  period: string; // "YYYY-MM"
+  status: AccountingPeriodStatus;
+  totalEntries: number;
+  postedEntries: number;
+  pendingEntries: number;
+  totalDebit: string;
+  totalCredit: string;
+  isBalanced: boolean;
+  closedAt?: string;
+  closedBy?: string;
+  reopenedAt?: string;
+  reopenedBy?: string;
 }
 
 // ==========================================

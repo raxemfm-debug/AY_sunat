@@ -491,8 +491,8 @@ describe("Cierre Contable Anual PCGE (Validación, Asientos de Cierre y Reapertu
         ],
       });
 
-      // El mes 2026-03 se cierra con el borrador existente
-      service.closePeriod({ companyId, period: "2026-03" });
+      // El cierre mensual no acepta borradores: con el mes cerrado ya no se podrían contabilizar
+      expect(() => service.closePeriod({ companyId, period: "2026-03" })).toThrow(/por contabilizar/);
       expect(draft.status).toBe("PENDING");
 
       // La validación anual debe detectar el asiento pendiente y rechazar el cierre
@@ -508,9 +508,7 @@ describe("Cierre Contable Anual PCGE (Validación, Asientos de Cierre y Reapertu
         /asiento\(s\) pendiente\(s\) de contabilizar/
       );
 
-      // Contabilizamos formalmente el asiento con postEntry
-      // Nota: Como 2026-03 estaba cerrado, reabrimos el período para aprobar el asiento y volvemos a cerrar
-      service.reopenPeriod({ companyId, period: "2026-03", reopenedBy: "CONTADOR", reason: "Aprobar asiento pendiente" });
+      // Contabilizamos formalmente el asiento con postEntry y cerramos el mes
       const posted = service.postEntry(draft.id);
       expect(posted.status).toBe("POSTED");
       service.closePeriod({ companyId, period: "2026-03" });

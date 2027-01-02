@@ -3,6 +3,8 @@ import { closedYearMessage } from '../../database/repositories/accounting-ledger
 import { AccountingService } from './accounting-service.js';
 import type {
   AccountingPeriodRecord,
+  AccountingPeriodSummary,
+  PeriodValidationResult,
   CloseAccountingPeriodInput,
   CreateJournalEntryInput,
   GeneralLedger,
@@ -62,6 +64,29 @@ export class PersistentAccountingService {
 
   async getPeriodRecord(companyId: string, period: string): Promise<AccountingPeriodRecord> {
     return (await this.loadService(companyId, period.slice(0, 4))).getPeriodRecord(companyId, period);
+  }
+
+  /** Los doce meses del ejercicio con estado, asientos y pendientes. */
+  async listFiscalYearPeriods(companyId: string, fiscalYear: string): Promise<AccountingPeriodSummary[]> {
+    return (await this.loadService(companyId, fiscalYear)).listFiscalYearPeriods(companyId, fiscalYear);
+  }
+
+  /** Revisión previa al cierre: lo que bloquea, los avisos y el Balance que se guardaría. */
+  async getClosingCheck(companyId: string, period: string, allowEmptyPeriod = false): Promise<{
+    period: AccountingPeriodRecord;
+    validation: PeriodValidationResult;
+    trialBalance: TrialBalance;
+    fiscalYearClosed: boolean;
+  }> {
+    const fiscalYear = period.slice(0, 4);
+    const service = await this.loadService(companyId, fiscalYear);
+    const fiscalYearClosed = await this.repository.isFiscalYearClosed(companyId, fiscalYear);
+    return {
+      period: service.getPeriodRecord(companyId, period),
+      validation: service.validatePeriodForClosing(companyId, period, allowEmptyPeriod),
+      trialBalance: service.generateTrialBalance(companyId, period),
+      fiscalYearClosed,
+    };
   }
 
   async generateTrialBalance(companyId: string, period: string): Promise<TrialBalance> {
