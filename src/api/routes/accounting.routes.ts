@@ -102,6 +102,25 @@ export function registerAccountingRoutes(router: Router, services: ApiServices):
     sendJson(response, 200, await accounting.postEntry(params.companyId, params.entryId));
   });
 
+  // Los doce meses del ejercicio para la pantalla de cierre mensual.
+  router.on("GET", "/api/companies/:companyId/periods", async ({ response, params, query, user }) => {
+    await requireCompanyAccess(services, user, params.companyId, "accounting:read");
+    const year = query.get("year") ?? "";
+    if (!/^\d{4}$/.test(year) || Number(year) < 2000 || Number(year) > 2100) {
+      throw new ApiError(400, "INVALID_INPUT", "year debe ser un año AAAA (2000–2100).");
+    }
+    sendJson(response, 200, { year, data: await accounting.listFiscalYearPeriods(params.companyId, year) });
+  });
+
+  // Revisión previa al cierre: no cambia nada.
+  router.on("GET", "/api/companies/:companyId/periods/:period/closing-check", async ({ response, params, query, user }) => {
+    await requireCompanyAccess(services, user, params.companyId, "accounting:read");
+    const period = requirePeriod(params.period);
+    const allowEmptyPeriod = query.get("allowEmptyPeriod") === "true";
+    const check = await accounting.getClosingCheck(params.companyId, period, allowEmptyPeriod);
+    sendJson(response, 200, check);
+  });
+
   router.on("GET", "/api/companies/:companyId/periods/:period", async ({ response, params, user }) => {
     await requireCompanyAccess(services, user, params.companyId, "accounting:read");
     sendJson(response, 200, await accounting.getPeriodRecord(params.companyId, requirePeriod(params.period)));

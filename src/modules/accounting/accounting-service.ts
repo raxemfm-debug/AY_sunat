@@ -21,6 +21,7 @@ import {
   JournalEntry,
   JournalEntryLine,
   PeriodValidationResult,
+  AccountingPeriodSummary,
   ReopenAccountingPeriodInput,
   TrialBalance,
   TrialBalanceRow,
@@ -78,7 +79,9 @@ export class AccountingService {
   public getPeriodRecord(companyId: string, period: string): AccountingPeriodRecord {
     const key = `${companyId}_${period}`;
     const existing = this.periods.get(key);
-    if (existing) {
+    // Un mes cerrado muestra lo que se guardó al cerrarlo; uno reabierto se recalcula con los
+    // asientos actuales y conserva solo los datos de auditoría del último cierre y reapertura.
+    if (existing?.status === "CLOSED") {
       return { ...existing };
     }
 
@@ -90,6 +93,16 @@ export class AccountingService {
       sumCredit = sumCredit.plus(new Decimal(e.totalCredit));
     }
 
+    const audit = existing
+      ? {
+          closedAt: existing.closedAt,
+          closedBy: existing.closedBy,
+          closingNotes: existing.closingNotes,
+          reopenedAt: existing.reopenedAt,
+          reopenedBy: existing.reopenedBy,
+          reopenReason: existing.reopenReason,
+        }
+      : {};
     return {
       companyId,
       period,
@@ -98,7 +111,35 @@ export class AccountingService {
       totalDebit: round2(sumDebit),
       totalCredit: round2(sumCredit),
       isBalanced: sumDebit.equals(sumCredit),
+      ...Object.fromEntries(Object.entries(audit).filter(([, value]) => value !== undefined)),
     };
+  }
+
+  /** Los doce meses de un ejercicio con su estado, asientos y pendientes. */
+  public listFiscalYearPeriods(companyId: string, fiscalYear: string | number): AccountingPeriodSummary[] {
+    const year = String(fiscalYear);
+    const result: AccountingPeriodSummary[] = [];
+    for (let month = 1; month <= 12; month++) {
+      const period = `${year}-${String(month).padStart(2, "0")}`;
+      const record = this.getPeriodRecord(companyId, period);
+      const entries = this.getJournalEntries(companyId, period);
+      const posted = entries.filter(isPosted).length;
+      result.push({
+        period,
+        status: record.status,
+        totalEntries: record.status === "CLOSED" ? record.totalEntries : entries.length,
+        postedEntries: posted,
+        pendingEntries: entries.length - posted,
+        totalDebit: record.totalDebit,
+        totalCredit: record.totalCredit,
+        isBalanced: record.isBalanced,
+        closedAt: record.closedAt,
+        closedBy: record.closedBy,
+        reopenedAt: record.reopenedAt,
+        reopenedBy: record.reopenedBy,
+      });
+    }
+    return result;
   }
 
   /**
@@ -453,6 +494,42 @@ export class AccountingService {
       }
     }
 
+    // Un borrador o pendiente no entra al Mayor ni al Balance y, con el mes cerrado, ya no se
+    // podría contabilizar: hay que contabilizarlo (o reabrir después) antes de cerrar.
+    const pendingEntries: PeriodValidationResult["pendingEntries"] = entries
+      .filter((entry) => !isPosted(entry))
+      .map((entry) => ({
+        entryId: entry.id,
+        entryNumber: entry.entryNumber,
+        entryDate: entry.entryDate,
+        glosa: entry.glosa,
+        status: entry.status ?? "PENDING",
+        totalDebit: entry.totalDebit,
+      }));
+    if (pendingEntries.length > 0) {
+      errors.push(
+        `Hay ${pendingEntries.length} asiento(s) por contabilizar en ${period} (${pendingEntries
+          .map((entry) => `#${entry.entryNumber}`)
+          .join(", ")}). Contabilízalos antes del cierre del mes.`
+      );
+    }
+
+    // Aviso (no bloquea): meses anteriores del mismo ejercicio con asientos y todavía abiertos.
+    const warnings: string[] = [];
+    const [yearText, monthText] = period.split("-");
+    const openEarlier: string[] = [];
+    for (let month = 1; month < Number(monthText); month++) {
+      const earlier = `${yearText}-${String(month).padStart(2, "0")}`;
+      if (!this.isPeriodClosed(companyId, earlier) && this.getJournalEntries(companyId, earlier).length > 0) {
+        openEarlier.push(earlier);
+      }
+    }
+    if (openEarlier.length > 0) {
+      warnings.push(
+        `Meses anteriores con asientos y todavía abiertos: ${openEarlier.join(", ")}. No impide el cierre, pero conviene cerrar los meses en orden.`
+      );
+    }
+
     // Validar cuadre en Balance de Comprobación
     const trialBalance = this.generateTrialBalance(companyId, period);
     if (!trialBalance.isBalanced) {
@@ -475,6 +552,8 @@ export class AccountingService {
       totalCredit: round2(sumCredit),
       isDoubleEntryBalanced,
       unbalancedEntries,
+      pendingEntries,
+      warnings,
       errors,
     };
   }
@@ -538,7 +617,8 @@ export class AccountingService {
     const existing = this.periods.get(key);
 
     if (!existing || existing.status !== "CLOSED") {
-      throw new Error(`El período contable ${period} no se encuentra cerrado para la empresa ${companyId}`);
+      // Sin la palabra «cerrado»: la API lo traduciría a 409 PERIOD_CLOSED, que aquí confundiría.
+      throw new Error(`El período contable ${period} está abierto: no hay nada que reabrir`);
     }
 
     const reopenedRecord: AccountingPeriodRecord = {
