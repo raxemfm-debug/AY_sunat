@@ -146,6 +146,7 @@ for (const backend of backends) {
       expect(january.json.data.map((e: { id: string }) => e.id)).toContain(confirmed.json.nextYearOpeningEntry.id);
 
       expect((await preview()).status).toBe(409);
+      expect((await preview()).json.error.code).toBe("ALREADY_CLOSED");
       expect((await api.request("POST", "/api/accounting/annual-close/confirm", { companyId, fiscalYear: "2026", expectedRevision: closed.json.revision })).status).toBe(409);
       expect((await api.request("POST", C("/journal-entries"), expense("2026-03"))).status).toBe(409);
       expect((await api.request("GET", C("/periods/2026-03/closing-check"))).json.fiscalYearClosed).toBe(true);
@@ -153,6 +154,19 @@ for (const backend of backends) {
       expect(reopen.status).toBe(409);
       expect(reopen.json.error.message).toMatch(/2026 se encuentra cerrado/);
       expect((await api.request("POST", C("/periods/2026-03/close"), { allowEmptyPeriod: true })).status).toBe(409);
+    });
+
+    it("no ofrece la apertura si enero del ejercicio siguiente ya está cerrado", async () => {
+      for (const period of ["2026-01", "2026-02"]) expect((await api.request("POST", C(`/periods/${period}/close`), {})).status).toBe(200);
+      expect((await api.request("POST", C("/periods/2027-01/close"), { allowEmptyPeriod: true })).status).toBe(200);
+      const withOpening = await preview({ generateNextYearOpening: true });
+      expect(withOpening.json.canClose).toBe(false);
+      expect(withOpening.json.validation.errors.join(" ")).toMatch(/período 2027-01 está cerrado/);
+      const without = await preview();
+      expect(without.json.canClose).toBe(true);
+      const ok = await api.request("POST", "/api/accounting/annual-close/confirm", { companyId, fiscalYear: "2026", expectedRevision: without.json.revision });
+      expect(ok.status).toBe(200);
+      expect(ok.json.nextYearOpeningEntry).toBeUndefined();
     });
 
     it("lector ve el estado y la vista previa pero no confirma; facturador y ajenos no ven nada", async () => {

@@ -41,6 +41,9 @@ describe("Cierre anual: reglas de la pantalla", () => {
     expect(byId.entries.detail).toContain("N.º 7 (diferencia 0.10)");
     expect(byId.balance.ok).toBe(false);
     expect(byId.other.detail).toBe("El período de cierre debe pertenecer al ejercicio");
+    const opening = annualChecklist(preview({ errors: ["No se puede generar la apertura del ejercicio 2027: el período 2027-01 está cerrado. Reábrelo o cierra el ejercicio sin la apertura."] }));
+    expect(opening.map((i: { id: string }) => i.id)).toEqual(["months", "posted", "entries", "balance", "notEmpty", "opening"]);
+    expect(opening.at(-1).detail).toBe("Enero de 2027 ya está cerrado: reábrelo en Cierre mensual o cierra el ejercicio sin la apertura.");
     expect(annualChecklist(preview({ totalEntries: 0 })).find((i: { id: string }) => i.id === "notEmpty").ok).toBe(false);
   });
 

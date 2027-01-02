@@ -1291,6 +1291,15 @@ export class AccountingService {
       validation.isValid = false;
     }
 
+    // La apertura va a enero del ejercicio siguiente: si ese mes ya está cerrado, no se podría registrar.
+    const openingPeriod = `${Number(year) + 1}-01`;
+    if (input.generateNextYearOpening && this.periods.get(`${input.companyId}_${openingPeriod}`)?.status === "CLOSED") {
+      validation.errors.push(
+        `No se puede generar la apertura del ejercicio ${Number(year) + 1}: el período ${openingPeriod} está cerrado. Reábrelo o cierra el ejercicio sin la apertura.`
+      );
+      validation.isValid = false;
+    }
+
     const canClose = validation.isValid && !buildError && allEntriesBalanced && previewEntries.length > 0;
 
     return {

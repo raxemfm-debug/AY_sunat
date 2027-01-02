@@ -23,7 +23,7 @@ export function resultLabel(resultType) {
 export const absAmount = (value) => String(value ?? "0").replace(/^-/, "");
 
 // Errores del servidor que la revisión ya explica con su propio punto.
-const KNOWN_ERRORS = [/períodos mensuales/i, /pendiente\(s\) de contabilizar/i, /desbalanceado/i, /balance de comprobación anual/i, /no contiene asientos/i];
+const KNOWN_ERRORS = [/períodos mensuales/i, /pendiente\(s\) de contabilizar/i, /desbalanceado/i, /balance de comprobación anual/i, /no contiene asientos/i, /apertura del ejercicio/i];
 
 /** Lista de la revisión previa: cada punto dice si está listo y, si no, por qué. */
 export function annualChecklist(preview) {
@@ -64,6 +64,12 @@ export function annualChecklist(preview) {
       detail: v.totalEntries > 0 ? "" : "No hay asientos registrados en el ejercicio.",
     },
   ];
+  const opening = (v.errors ?? []).find((error) => /apertura del ejercicio/i.test(error));
+  if (opening) {
+    const period = /período (\d{4}-\d{2})/.exec(opening)?.[1];
+    items.push({ id: "opening", label: "El mes de la apertura está abierto", ok: false,
+      detail: `${period ? monthName(period) : "Enero"} ya está cerrado: reábrelo en Cierre mensual o cierra el ejercicio sin la apertura.`, periods: [] });
+  }
   const others = (v.errors ?? []).filter((error) => !KNOWN_ERRORS.some((re) => re.test(error)));
   if (others.length) items.push({ id: "other", label: "Otras validaciones", ok: false, detail: others.join(" ") });
   return items;
