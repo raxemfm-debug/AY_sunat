@@ -5,6 +5,17 @@ import type { ApiServices } from "../app-services.js";
 import { actorLabel, currentUser, requireCompanyAccess } from "../http/access.js";
 
 export function registerAnnualCloseRoutes(router: Router, application: AnnualCloseApplication, services: ApiServices): void {
+  router.on("GET", "/api/accounting/annual-close", async ({ response, query, user }) => {
+    const companyId = query.get("companyId") ?? "";
+    const fiscalYear = query.get("fiscalYear") ?? "";
+    if (!companyId || companyId.length > 128) throw new ApiError(400, "INVALID_INPUT", "companyId es obligatorio.");
+    await requireCompanyAccess(services, user, companyId, "accounting:read");
+    if (!/^\d{4}$/.test(fiscalYear) || Number(fiscalYear) < 2000 || Number(fiscalYear) > 2100) {
+      throw new ApiError(400, "INVALID_INPUT", "fiscalYear debe tener formato YYYY.");
+    }
+    sendJson(response, 200, await application.status(companyId, fiscalYear));
+  });
+
   router.on("POST", "/api/accounting/annual-close/preview", async ({ request, response, user }) => {
     const body = await readJson(request);
     const companyId = requiredString(body, "companyId", 128);

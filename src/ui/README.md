@@ -240,3 +240,7 @@ Rutas: `contabilidad/cierre-mensual` (mes actual) y `contabilidad/cierre-mensual
 
 Nota: `annual-close-preview.js` agrega su estilo con un elemento `<style>`, que la política bloquea. Al integrarlo en su
 pantalla se pasará a una hoja de estilos externa.
+
+## Contabilidad › Cierre anual
+
+Ruta `contabilidad/cierre-anual[/AAAA]`. Muestra ingresos, gastos y resultado; la revisión previa (meses con asientos sin cerrar, con enlaces a Cierre mensual; borradores o pendientes, con enlace al Diario; descuadres; Balance anual; ejercicio vacío; enero siguiente cerrado si se pide la apertura); los asientos que se generarán con cuenta, glosa, Debe y Haber; la opción de generar la apertura del ejercicio siguiente; notas y confirmación. La confirmación envía la `revision` de la vista previa: si el libro cambió, la pantalla recarga la vista previa y lo avisa. Un ejercicio cerrado muestra fecha, usuario, resultado, notas, los asientos registrados y el Balance anual previo al cierre. No hay reapertura del ejercicio desde la pantalla. Reglas puras en `annual-close-form.js`.

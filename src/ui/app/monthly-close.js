@@ -228,7 +228,7 @@ export function renderMonthlyClose(holder, { company, rest, onDirtyChange, isCur
     return [
       h("dl", { class: "detail-list" }, facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
       record.trialBalanceSnapshot ? balanceDetails(record.trialBalanceSnapshot, "guardado al cierre") : null,
-      state.check.fiscalYearClosed ? h("p", { class: "muted small" }, "El ejercicio está cerrado: para reabrir este mes, reabre primero el ejercicio en Cierre anual.")
+      state.check.fiscalYearClosed ? h("p", { class: "muted small" }, "El ejercicio está cerrado en Cierre anual: este mes ya no se puede reabrir.")
         : canReopenRole ? reopenForm() : h("p", { class: "muted small" }, "Tu rol no puede reabrir meses."),
     ];
   }

@@ -40,19 +40,20 @@ export class PersistentAccountingService {
   async postEntry(companyId: string, entryId: string): Promise<JournalEntry> {
     const entry = await this.repository.findEntry(companyId, entryId);
     if (!entry) throw new Error(`Asiento contable con id ${entryId} no encontrado`);
-    const service = await this.loadService(companyId, entry.accountingPeriod.slice(0, 4));
+    const service = await this.loadForPeriod(companyId, entry.accountingPeriod);
     service.postEntry(entryId);
     return this.repository.markEntryPosted(companyId, entryId);
   }
 
   async closePeriod(input: CloseAccountingPeriodInput): Promise<AccountingPeriodRecord> {
-    const service = await this.loadService(input.companyId, input.period.slice(0, 4));
+    // Con el ejercicio cerrado sus meses quedan como están: ni se cierran ni se reabren.
+    const service = await this.loadForPeriod(input.companyId, input.period);
     const record = service.closePeriod(input);
     return this.repository.savePeriod(record, 'OPEN');
   }
 
   async reopenPeriod(input: ReopenAccountingPeriodInput): Promise<AccountingPeriodRecord> {
-    const service = await this.loadService(input.companyId, input.period.slice(0, 4));
+    const service = await this.loadForPeriod(input.companyId, input.period);
     const record = service.reopenPeriod(input);
     return this.repository.savePeriod(record, 'CLOSED');
   }

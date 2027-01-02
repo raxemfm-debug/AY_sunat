@@ -271,7 +271,10 @@ Al cerrar un mes se guarda su Balance de Comprobación (`trialBalanceSnapshot`) 
 asientos de ese mes. Los meses anteriores con asientos que siguen abiertos solo generan un aviso (`warnings`), no
 impiden el cierre. Al reabrir se conservan los datos del último cierre (`closedAt`, `closedBy`, `closingNotes`) junto
 con los de la reapertura (`reopenedAt`, `reopenedBy`, `reopenReason`); no hay un historial de eventos aparte.
-| POST | `/api/accounting/annual-close/preview` / `confirm` | Cierre anual (sin cambios) |
+| GET | `/api/accounting/annual-close?companyId=…&fiscalYear=AAAA` | Estado del ejercicio (`OPEN`/`CLOSED`), revisión y registro del cierre (`accounting:read`) |
+| POST | `/api/accounting/annual-close/preview` / `confirm` | Vista previa con bloqueos y asientos; confirmación con `expectedRevision` (409 `STALE_PREVIEW` si el libro cambió) |
+
+Cierre anual: en modo memoria usa el mismo libro que el resto de la contabilidad. Con el ejercicio cerrado no se registran, contabilizan, cierran ni reabren asientos o meses de ese año. Si se pide la apertura y enero del ejercicio siguiente está cerrado, la vista previa no permite cerrar. No hay endpoint para reabrir un ejercicio.
 
 ## Resumen diario (RC) y comunicación de baja (RA)
 
