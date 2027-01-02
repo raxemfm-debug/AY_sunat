@@ -555,3 +555,13 @@ details.card.help-details > summary { list-style-position: inside; }
   .month-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .close-page .books-table td:first-child { min-width: 140px; }
 }
+
+/* ---- Contabilidad › Cierre anual */
+.month-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; }
+.annual-entries { display: grid; gap: 12px; }
+.annual-entry { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.annual-entry > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.annual-entry > summary .annual-entry-title { flex: 1 1 260px; min-width: 0; }
+.annual-entry .table-scroll { margin-top: 10px; }
+.annual-entry > p { margin: 6px 0 0; }
+.close-page .books-table td:nth-child(2) { white-space: normal; }
