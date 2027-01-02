@@ -512,3 +512,46 @@ details.card.help-details > summary { list-style-position: inside; }
   .books-totals-list { justify-content: flex-start; }
   .books-page .purchase-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- Contabilidad › Cierre mensual */
+.close-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.close-head .field { margin: 0; }
+.close-stats { display: grid; grid-template-columns: repeat(3, minmax(150px, 1fr)); gap: 10px; }
+.purchase-stat.pending strong { color: var(--warn); }
+.purchase-stat.ok strong { color: var(--ok); }
+.month-grid { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.month-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; height: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-decoration: none; background: #fff; }
+.month-tile:hover { border-color: var(--primary); }
+.month-tile.selected { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 1px var(--primary) inset; }
+.month-tile:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.close-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.close-title h2 { margin: 0; }
+.close-page .section-label { margin: 18px 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.close-checks { list-style: none; margin: 0 0 12px; padding: 0; }
+.close-checks li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.close-checks li:first-child { border-top: 0; }
+.close-checks li p { margin: 4px 0 0; }
+.check-mark { font-weight: 700; width: 1.1em; flex: none; }
+.close-checks li.ok .check-mark { color: var(--ok); }
+.close-checks li.fail .check-mark { color: var(--err); }
+.check-row { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-weight: 600; }
+.close-page .notice { margin: 12px 0; }
+.close-balance { margin: 14px 0; }
+.close-balance summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.close-balance .table-scroll { margin-top: 8px; }
+.close-page .books-table td:first-child { white-space: normal; min-width: 180px; overflow-wrap: anywhere; }
+.close-page .books-table td.num, .close-page .books-table th.num { white-space: nowrap; }
+.close-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.close-form textarea { width: 100%; }
+.close-actions { margin-top: 10px; }
+.close-confirm p { margin: 0 0 8px; }
+@media (max-width: 1100px) {
+  .month-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .close-head { flex-direction: column; align-items: stretch; }
+  .close-head select { width: 100%; }
+  .close-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .month-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .close-page .books-table td:first-child { min-width: 140px; }
+}

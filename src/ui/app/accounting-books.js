@@ -518,6 +518,11 @@ const VIEW_NOTES = {
 
 const memory = { period: null, flash: null };
 
+/** Abre los libros en ese período (p. ej. desde Cierre mensual para contabilizar borradores). */
+export function rememberBooksPeriod(period) {
+  memory.period = period;
+}
+
 function stat(value, label, tone = "") {
   return h("div", { class: `purchase-stat ${tone}` }, h("strong", { class: "mono" }, value), h("span", {}, label));
 }
