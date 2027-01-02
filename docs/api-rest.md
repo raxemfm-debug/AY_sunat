@@ -256,14 +256,21 @@ no indica el comprobante que modifica (o este es posterior a la nota). La vista 
 | GET | `/api/companies/:companyId/journal-entries?period=YYYY-MM` | Libro Diario del período |
 | POST | `/api/companies/:companyId/journal-entries/:entryId/post` | Contabilizar borrador |
 | GET | `/api/companies/:companyId/periods/:period` | Estado del período |
-| POST | `/api/companies/:companyId/periods/:period/close` | Cierre mensual |
-| POST | `/api/companies/:companyId/periods/:period/reopen` | Reapertura (`reopenedBy`, `reason` obligatorios) |
+| GET | `/api/companies/:companyId/periods?year=YYYY` | Los 12 meses del ejercicio (`status`, `totalEntries`, `postedEntries`, `pendingEntries`, totales), con `accounting:read` |
+| GET | `/api/companies/:companyId/periods/:period/closing-check[?allowEmptyPeriod=true]` | Revisión previa al cierre, sin cambiar nada: `{ period, validation, trialBalance, fiscalYearClosed }`. `validation` trae `errors`, `warnings`, `pendingEntries` y `unbalancedEntries`. Con `accounting:read` |
+| POST | `/api/companies/:companyId/periods/:period/close` | Cierre mensual (`accounting:close_period`). Cuerpo opcional `{ notes?, allowEmptyPeriod? }`. Rechaza (422) si hay asientos en borrador o pendientes, asientos descuadrados, un mes sin asientos sin `allowEmptyPeriod`, o el ejercicio ya cerrado |
+| POST | `/api/companies/:companyId/periods/:period/reopen` | Reapertura (`accounting:reopen_period`). Cuerpo `{ reason }` obligatorio; quien reabre se toma de la sesión. Un mes abierto responde 422 |
 | GET | `/api/companies/:companyId/trial-balance?period=YYYY-MM` | Balance de comprobación (solo asientos contabilizados) |
 | GET | `/api/companies/:companyId/general-ledger?period=YYYY-MM` | Libro Mayor (solo asientos contabilizados) |
 | GET | `/api/companies/:companyId/accounting/accounts` | Catálogo PCGE inicial (`code`, `name`, `element`, `nature`, `level`, `isMoveable`), con `accounting:read`. No es exhaustivo: se aceptan divisionarias que no estén aquí |
 
 El Libro Diario incluye borradores y pendientes con su `status`; el Mayor, el Balance y sus CSV cuentan solo los
 contabilizados (`POSTED`; un asiento antiguo sin estado se trata como contabilizado).
+
+Al cerrar un mes se guarda su Balance de Comprobación (`trialBalanceSnapshot`) y se bloquea registrar o contabilizar
+asientos de ese mes. Los meses anteriores con asientos que siguen abiertos solo generan un aviso (`warnings`), no
+impiden el cierre. Al reabrir se conservan los datos del último cierre (`closedAt`, `closedBy`, `closingNotes`) junto
+con los de la reapertura (`reopenedAt`, `reopenedBy`, `reopenReason`); no hay un historial de eventos aparte.
 | POST | `/api/accounting/annual-close/preview` / `confirm` | Cierre anual (sin cambios) |
 
 ## Resumen diario (RC) y comunicación de baja (RA)
