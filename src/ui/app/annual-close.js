@@ -143,7 +143,8 @@ export function renderAnnualClose(holder, { company, rest, onDirtyChange, isCurr
               h("td", { class: "mono" }, e.entryNumber ? String(e.entryNumber) : "—"), h("td", {}, e.glosa),
               h("td", {}, h("span", { class: `pill ${st.tone}` }, st.label)), h("td", { class: "num mono" }, e.amount ? formatAmount(e.amount) : "—"));
           })))),
-      h("p", { class: "small muted" }, canWrite ? "Ábrelos en el Libro Diario de su mes para contabilizarlos." : "Puedes verlos en el Libro Diario de su mes."));
+      h("p", { class: "small muted" }, canWrite ? "Ábrelos en el Libro Diario de su mes para contabilizarlos." : "Puedes verlos en el Libro Diario de su mes.",
+        " Mientras sigan pendientes, los importes de arriba y los asientos de abajo los incluyen."));
   }
 
   function entryCard(entry, index, isPreview) {
